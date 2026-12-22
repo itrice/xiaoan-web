@@ -24,11 +24,44 @@ export interface LearningTask {
   id: string;
   position: number;
   taskKind: string;
+  phase?: string;
+  knowledgePoint?: string;
   contentType: "mistake" | "vocabulary";
   status: string;
   hintLevel: number;
   answerRevealed: boolean;
   presentation: LearningPresentation;
+}
+
+export interface MathFlowStep {
+  id: string;
+  position: number;
+  phase: string;
+  taskKind: string;
+  knowledgePoint: string;
+  status: string;
+}
+
+export interface MathReviewPlan {
+  knowledgePoint: string;
+  stage: string;
+  nextReviewAt: string | null;
+  dueAt: string | null;
+  intervalDays: number | null;
+  status: string;
+}
+
+export interface MathFlow {
+  phase: string;
+  focus: {
+    targetKnowledgePoint: string;
+    selectedGap: string;
+    reason: string;
+    variantRequested: boolean;
+    repairCycles: number;
+  };
+  steps: MathFlowStep[];
+  reviewPlan: MathReviewPlan | null;
 }
 
 export interface LearningResult {
@@ -61,7 +94,85 @@ export interface LearningSessionView {
   task: LearningTask | null;
   allowedActions: string[];
   completed: boolean;
+  mathFlow?: MathFlow;
   result?: LearningResult;
+}
+
+export interface LearningProgressPoint {
+  subject: LearningSubject;
+  trackKey: string;
+  knowledgePoint: string;
+  contentType: string;
+  contentId: number;
+  question: string;
+  stage: string;
+  consecutiveTrustedCorrect: number;
+  reviewCount: number;
+  lastCorrectAt: string | null;
+  nextReviewAt: string | null;
+  intervalDays: number | null;
+  due: boolean;
+  reviewStatus: string;
+  updatedAt: string;
+}
+
+export interface LearningProgress {
+  student: { id: number; name: string; grade: number };
+  generatedAt: string;
+  summary: {
+    tracked: number;
+    mastered: number;
+    learning: number;
+    independent: number;
+    due: number;
+    mathTracked: number;
+    mathMastered: number;
+    todayAttempts: number;
+    todayCompletedSessions: number;
+  };
+  stages: Record<string, number>;
+  knowledgePoints: LearningProgressPoint[];
+  reviewPlan: LearningProgressPoint[];
+  recommendedFocus: {
+    knowledgePoint: string;
+    stage: string;
+    reason: string;
+    reviewDueAt: string | null;
+  } | null;
+}
+
+export interface LearningWeeklyReport {
+  student: { id: number; name: string; grade: number };
+  period: { from: string; to: string };
+  hasData: boolean;
+  totals: {
+    attempts: number;
+    correct: number;
+    independentCorrect: number;
+    hints: number;
+    toTransferOrRetained: number;
+  };
+  knowledgePoints: Array<{
+    trackKey: string;
+    knowledgePoint: string;
+    subject: LearningSubject;
+    attempts: number;
+    correct: number;
+    independentCorrect: number;
+    incorrect: number;
+    hints: number;
+    lastStage: string;
+    stable: boolean;
+  }>;
+  stableKnowledgePoints: LearningWeeklyReport["knowledgePoints"];
+  focusKnowledgePoint: {
+    trackKey: string;
+    knowledgePoint: string;
+    reason: string;
+  } | null;
+  parentAction: string;
+  encouragement: string;
+  limitations: string[];
 }
 
 export interface LearningEventInput {
@@ -187,4 +298,17 @@ export async function fetchLearningAudio(
     { signal }
   );
   return response.blob();
+}
+
+export async function getLearningProgress(): Promise<LearningProgress> {
+  return api<LearningProgress>("/learning/v2/progress");
+}
+
+export async function getLearningWeeklyReport(
+  end?: string
+): Promise<LearningWeeklyReport> {
+  const date = end || new Date().toISOString();
+  return api<LearningWeeklyReport>(
+    `/learning/v2/reports/weekly?to=${encodeURIComponent(date)}`
+  );
 }

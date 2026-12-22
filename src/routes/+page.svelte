@@ -2,6 +2,10 @@
   import { onMount } from "svelte";
   import SubjectCard from "../lib/components/SubjectCard.svelte";
   import { api } from "../lib/api";
+  import {
+    getLearningProgress,
+    type LearningProgress
+  } from "../lib/learning-api";
 
   interface HomeTask {
     due: number;
@@ -70,6 +74,7 @@
   let chinesePlan = $state<TrainingPlan | null>(null);
   let englishPlan = $state<TrainingPlan | null>(null);
   let daily = $state<DailyFeedback | null>(null);
+  let learningProgress = $state<LearningProgress | null>(null);
   let requestId = 0;
 
   function percent(mastered: number, total: number) {
@@ -106,11 +111,12 @@
     loadError = "";
     try {
       const nextHome = await api<HomeSummary>("/home/summary");
-      const [settings, nextDaily] = await Promise.all([
+      const [settings, nextDaily, nextLearningProgress] = await Promise.all([
         api<VocabSettings>("/vocab/settings"),
         api<DailyFeedback>(
           `/feedback/daily?date=${encodeURIComponent(nextHome.date)}`
-        ).catch(() => null)
+        ).catch(() => null),
+        getLearningProgress().catch(() => null)
       ]);
       const [nextChinesePlan, nextEnglishPlan] = await Promise.all([
         loadPlan("chinese", settings.textbooks.chinese),
@@ -119,6 +125,7 @@
       if (currentRequest !== requestId) return;
       home = nextHome;
       daily = nextDaily;
+      learningProgress = nextLearningProgress;
       chinesePlan = nextChinesePlan;
       englishPlan = nextEnglishPlan;
     } catch (error) {
@@ -143,13 +150,19 @@
       ((englishPlan?.todayNewCount || 0) > 0 ||
         (englishPlan?.dueReviewCount || 0) > 0 ||
         (home.tasks.english.reviewedToday || 0) > 0);
-    const mathAttempts = daily?.totals.attempts || 0;
-    const mathTask = (home.tasks.math.due || 0) > 0 || mathAttempts > 0;
+    const mathProgress = learningProgress;
+    const mathTask =
+      Boolean(mathProgress?.recommendedFocus) ||
+      (mathProgress?.summary.due || 0) > 0 ||
+      (home.tasks.math.due || 0) > 0;
     const chineseDone =
       chineseTask && (home.tasks.chinese.reviewedToday || 0) > 0;
     const englishDone =
       englishTask && (home.tasks.english.reviewedToday || 0) > 0;
-    const mathDone = mathTask && mathAttempts > 0;
+    const mathDone =
+      mathTask &&
+      ((mathProgress?.summary.todayCompletedSessions || 0) > 0 ||
+        (daily?.totals.attempts || 0) > 0);
     return [
       {
         kind: "chinese",
@@ -179,17 +192,26 @@
       {
         kind: "math",
         label: "数学",
-        name: "数学错题",
-        href: "/math",
+        name: "数学基础",
+        href: "/practice?kind=math&subject=math",
         status: mathDone ? "done" : mathTask ? "pending" : "empty",
         progress: percent(
           home.tasks.math.mastered || 0,
           home.tasks.math.total || 0
         ),
         metrics: [
-          { label: "待复习错题", value: home.tasks.math.due || 0 },
-          { label: "已复习", value: mathAttempts },
-          { label: "已掌握", value: home.tasks.math.mastered || 0 }
+          {
+            label: "当前知识缺口",
+            value: mathProgress?.recommendedFocus?.knowledgePoint || "—"
+          },
+          {
+            label: "稳定知识点",
+            value: mathProgress?.summary.mathMastered || 0
+          },
+          {
+            label: "待复习",
+            value: mathProgress?.summary.due || home.tasks.math.due || 0
+          }
         ]
       },
       {
@@ -227,7 +249,7 @@
 
   function encouragement(kind: SubjectView["kind"]) {
     if (kind === "chinese") return "今天的字词完成了，读一遍再收尾。";
-    if (kind === "math") return "错题复习完成，今天又弄懂了一点。";
+    if (kind === "math") return "诊断和练习完成了，今天又补上一个真实缺口。";
     return "单词任务完成，记住的越来越多。";
   }
 

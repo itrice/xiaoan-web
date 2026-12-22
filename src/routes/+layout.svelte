@@ -15,6 +15,7 @@
 
   const navItems = [
     { href: "/", label: "首页", icon: "home" },
+    { href: "/companion/memories", label: "伙伴", icon: "profile" },
     { href: "/profile", label: "我的", icon: "profile" }
   ] as const;
 
