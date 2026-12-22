@@ -80,7 +80,7 @@ subscribeAuthRequired(() => {
   void clearPrivateBrowserCaches();
 });
 
-async function loadFamilyContext(): Promise<void> {
+export async function refreshFamilyContext(): Promise<void> {
   const [current, overview] = await Promise.all([
     api<CurrentStudentResponse>("/family/current-student"),
     api<FamilyOverview>("/family")
@@ -100,7 +100,7 @@ export async function initializeAuth(): Promise<void> {
   }
   authState.status = "loading";
   try {
-    await loadFamilyContext();
+    await refreshFamilyContext();
   } catch {
     clearFamilyToken();
     resetAuthState();
@@ -115,7 +115,7 @@ export async function loginFamily(input: LoginInput): Promise<void> {
   setFamilyToken(result.token);
   authState.status = "loading";
   try {
-    await loadFamilyContext();
+    await refreshFamilyContext();
   } catch (error) {
     clearFamilyToken();
     resetAuthState();
@@ -131,7 +131,7 @@ export async function registerFamily(input: RegisterInput): Promise<void> {
   setFamilyToken(result.token);
   authState.status = "loading";
   try {
-    await loadFamilyContext();
+    await refreshFamilyContext();
   } catch (error) {
     clearFamilyToken();
     resetAuthState();

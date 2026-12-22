@@ -80,6 +80,11 @@
 
   function taskLabel(kind: string): string {
     const labels: Record<string, string> = {
+      diagnostic: "先诊断这个知识缺口",
+      repair: "修补最小知识缺口",
+      independent: "独立再做一次",
+      transfer: "换一道题验证变式",
+      retention: "隔一段时间再保持",
       math_repair: "先修补一个关键步骤",
       math_transfer: "换一个新情境再试",
       math_retention: "隔一段时间再独立做",
@@ -88,6 +93,22 @@
       dictation_repair: "把刚才没写稳的词再练一次"
     };
     return labels[kind] || "按步骤完成这一题";
+  }
+
+  function phaseLabel(phase: string): string {
+    return taskLabel(phase);
+  }
+
+  function formatReviewDate(value: string | null | undefined): string {
+    if (!value) return "完成本次后生成";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "完成本次后生成";
+    return new Intl.DateTimeFormat("zh-CN", {
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit"
+    }).format(date);
   }
 
   function can(action: string): boolean {
@@ -381,6 +402,12 @@
       <p>
         已完成 {view.progress.completed} / {view.progress.total} 项。下一次复习会自动安排。
       </p>
+      {#if view.mathFlow?.reviewPlan}
+        <p>
+          下次复习：{view.mathFlow.reviewPlan.knowledgePoint} ·
+          {formatReviewDate(view.mathFlow.reviewPlan.nextReviewAt)}
+        </p>
+      {/if}
       <div class="state-actions">
         <button class="primary-action" type="button" onclick={() => selection && void openSelection(selection, false)}>
           再学一组
@@ -407,7 +434,7 @@
     <div class="session-topline">
       <div class="progress-copy">
         <strong>{view.progress.completed + 1} / {Math.max(view.progress.total, 1)}</strong>
-        <span>{taskLabel(task.taskKind)}</span>
+        <span>{taskLabel(task.phase || task.taskKind)}</span>
       </div>
       <div class="progress-track" aria-hidden="true">
         <i
@@ -418,6 +445,36 @@
 
     {#if feedbackMessage}
       <p class="feedback-banner" role="status">{feedbackMessage}</p>
+    {/if}
+
+    {#if !isDictation && view.mathFlow}
+      <section class="math-flow-panel" aria-label="数学学习闭环">
+        <div class="flow-heading">
+          <div>
+            <span>当前知识缺口</span>
+            <strong>{view.mathFlow.focus.selectedGap || "数学基础"}</strong>
+          </div>
+          <span class="flow-phase">{phaseLabel(view.mathFlow.phase)}</span>
+        </div>
+        {#if view.mathFlow.focus.reason}
+          <p>{view.mathFlow.focus.reason}</p>
+        {/if}
+        <ol class="flow-steps">
+          {#each ["diagnostic", "repair", "independent", "transfer"] as phase}
+            <li class:done={view.mathFlow.steps.some((step) => step.phase === phase && step.status === "completed")} class:current={view.mathFlow.phase === phase}>
+              {phaseLabel(phase)}
+            </li>
+          {/each}
+        </ol>
+        {#if view.mathFlow.reviewPlan?.nextReviewAt}
+          <p class="review-note">
+            下次复习：{formatReviewDate(view.mathFlow.reviewPlan.nextReviewAt)}
+            {#if view.mathFlow.reviewPlan.intervalDays}
+              · {view.mathFlow.reviewPlan.intervalDays} 天后
+            {/if}
+          </p>
+        {/if}
+      </section>
     {/if}
 
     {#if errorMessage}
@@ -525,7 +582,7 @@
       {:else}
         <div class="math-stage">
           <p class="task-kicker">{presentation.knowledgePoint || "数学基础"}</p>
-          <h2>{taskLabel(task.taskKind)}</h2>
+          <h2>{taskLabel(task.phase || task.taskKind)}</h2>
           <p class="question-copy">{presentation.question}</p>
 
           {#if presentation.hint}
@@ -993,6 +1050,88 @@
     color: var(--ink-soft);
     font-size: 0.9rem;
     font-weight: 650;
+  }
+
+  .math-flow-panel {
+    display: grid;
+    gap: 10px;
+    padding: 16px 18px;
+    border: 1px solid color-mix(in srgb, var(--math) 28%, var(--line));
+    border-radius: var(--radius-md);
+    background: linear-gradient(135deg, var(--math-pale), #fffdf9);
+  }
+
+  .math-flow-panel p {
+    margin: 0;
+    color: var(--ink-soft);
+    line-height: 1.55;
+  }
+
+  .flow-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .flow-heading div {
+    display: grid;
+    gap: 2px;
+  }
+
+  .flow-heading span {
+    color: var(--ink-soft);
+    font-size: 0.78rem;
+  }
+
+  .flow-heading strong {
+    color: var(--math-ink);
+    font-size: 1.05rem;
+  }
+
+  .flow-phase {
+    padding: 5px 10px;
+    border-radius: var(--radius-pill);
+    color: var(--math-ink) !important;
+    background: #fff;
+    font-weight: 700;
+  }
+
+  .flow-steps {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 7px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .flow-steps li {
+    padding: 7px 8px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    color: var(--ink-soft);
+    background: rgba(255, 255, 255, 0.65);
+    font-size: 0.74rem;
+    line-height: 1.35;
+    text-align: center;
+  }
+
+  .flow-steps li.done {
+    border-color: color-mix(in srgb, var(--math) 35%, var(--line));
+    color: var(--math-ink);
+    background: #fff;
+  }
+
+  .flow-steps li.current {
+    border-color: var(--math);
+    color: #fff;
+    background: var(--math);
+    font-weight: 700;
+  }
+
+  .review-note {
+    font-size: 0.82rem;
   }
 
   .typed-form input {
