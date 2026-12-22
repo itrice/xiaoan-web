@@ -70,8 +70,8 @@ dev 和 production 镜像分别通过对应后端 Service 的端口 80 代理 AP
 
 1. 在仓库 Settings → Actions → Runners 中注册可访问 K3s 集群的 self-hosted Runner，标签需包含 `EA`。Runner 需要 `kubectl`、可用的集群凭证，以及创建/更新 dev 和 production namespaces 中资源及 Secret 的权限。
 2. Dev 通过 Traefik Ingress 和域名访问。Production 前端 Service 使用 `LoadBalancer` 类型并直接监听端口 `8080`，通过 `http://192.168.1.66:8080` 访问；Smoke test 使用仓库 Actions variable `K3S_INGRESS_IP` 连接集群入口，未设置时默认使用 `192.168.1.66`。
-3. 在仓库 Settings → Environments 创建 `dev` 和 `production` 环境，并在两个环境分别配置 `GHCR_PULL_USER` 与 `GHCR_PULL_TOKEN` secrets。使用有权读取该 GHCR 包的账号和长期有效的 classic PAT（`read:packages`）；令牌到期前需轮换。部署工作流会用它维护各 namespace 内的 `ghcr-pull-web` Secret。可在 `production` 配置 required reviewers，为生产部署增加审批门禁。
-4. 确认 `ghcr.io/itrice/xiaoan-web` 已允许该仓库的 `GITHUB_TOKEN` 发布镜像；部署时从对应 GitHub Environment 的 Secret 拉取镜像。
+3. 在 GitHub 仓库配置 Variable `ALIYUN_ACR_IMAGE`（完整镜像仓库地址，例如 `registry.cn-hangzhou.aliyuncs.com/ayzr/xiaoan-web`）和 Secrets `ALIYUN_ACR_USERNAME`、`ALIYUN_ACR_PASSWORD`。可选只读 Secrets `ALIYUN_ACR_PULL_USERNAME`、`ALIYUN_ACR_PULL_PASSWORD`；未配置时部署复用推送凭据。部署工作流会维护各 namespace 内的 `aliyun-acr-pull` Secret。
+4. 构建镜像会同时推送到 GHCR 备份仓库和阿里云 ACR；K3s 部署只从阿里云 ACR 按 digest 拉取。可在 `production` 环境配置 required reviewers，为生产部署增加审批门禁。
 5. 在仓库 Settings → Branches 为 `dev` 和 `main` 配置保护规则：要求 PR 合并，并将 `Application CI CD / Validate and test` 设为必需检查。
 
 ## 常用命令

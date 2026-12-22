@@ -25,7 +25,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       imagePullSecrets:
-        - name: ghcr-pull-web
+        - name: aliyun-acr-pull
       containers:
         - name: web
           image: __PLATFORM_IMAGE__
