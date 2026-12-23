@@ -6,6 +6,7 @@
   } from "../../../lib/learning-api";
 
   let progress = $state<LearningProgress | null>(null);
+  let legacy = $derived(progress?.legacy ?? null);
   let loading = $state(true);
   let errorMessage = $state("");
 
@@ -27,6 +28,17 @@
       day: "numeric",
       hour: "2-digit",
       minute: "2-digit"
+    }).format(date);
+  }
+
+  function formatDay(value: string | null) {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "—";
+    return new Intl.DateTimeFormat("zh-CN", {
+      year: "numeric",
+      month: "numeric",
+      day: "numeric"
     }).format(date);
   }
 
@@ -74,6 +86,48 @@
       <article class:attention={progress.summary.due > 0}><span>到期复习</span><strong>{progress.summary.due}</strong></article>
     </section>
 
+    {#if legacy && legacy.hasData}
+      <section class="legacy-panel" aria-labelledby="legacy-progress-title">
+        <div class="legacy-heading">
+          <div>
+            <span class="kicker">旧版学习记录（已迁移）</span>
+            <h2 id="legacy-progress-title">旧系统留下的数学学习记录</h2>
+            <p>
+              {legacy.note}
+              {#if legacy.range.from} · 学习时间：{formatDay(legacy.range.from)}—{formatDay(legacy.range.to)}{/if}
+            </p>
+          </div>
+          {#if progress.summary.tracked === 0}
+            <span class="legacy-badge">新版掌握证据待生成</span>
+          {/if}
+        </div>
+        <div class="legacy-summary">
+          <article><span>旧错题</span><strong>{legacy.totals.mistakes}</strong></article>
+          <article><span>历史作答</span><strong>{legacy.totals.attempts}</strong></article>
+          <article><span>旧版已标记掌握错题</span><strong>{legacy.totals.masteredMistakes}</strong></article>
+          <article><span>覆盖知识点</span><strong>{legacy.totals.knowledgePoints}</strong></article>
+          <article><span>历史报告</span><strong>{legacy.totals.reports}</strong></article>
+        </div>
+        {#if legacy.knowledgePoints.length > 0}
+          <div class="legacy-list">
+            {#each legacy.knowledgePoints as point (point.knowledgePoint)}
+              <article class="legacy-row">
+                <div>
+                  <strong>{point.knowledgePoint}</strong>
+                  <small>数学 · 最近学习 {formatDay(point.lastStudiedAt)}</small>
+                </div>
+                <dl>
+                  <div><dt>错题</dt><dd>{point.mistakeCount}</dd></div>
+                  <div><dt>作答</dt><dd>{point.attemptCount}</dd></div>
+                  <div><dt>旧标记掌握</dt><dd>{point.masteredMistakes}</dd></div>
+                </dl>
+              </article>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
+
     {#if progress.recommendedFocus}
       <section class="focus-card">
         <span class="kicker">系统建议当前先补</span>
@@ -87,7 +141,13 @@
       <section class="panel">
         <h2>知识点掌握</h2>
         {#if progress.knowledgePoints.length === 0}
-          <p class="empty">完成第一次诊断后，这里会出现真实掌握证据。</p>
+          <p class="empty">
+            {#if legacy?.hasData}
+              新版 learning v2 掌握证据还没有生成；旧版错题和作答记录已在上方保留。
+            {:else}
+              完成第一次诊断后，这里会出现真实掌握证据。
+            {/if}
+          </p>
         {:else}
           <div class="point-list">
             {#each progress.knowledgePoints as point (point.trackKey)}
@@ -149,6 +209,23 @@
   .ghost-button { min-height: 38px; padding: 0 13px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; cursor: pointer; }
   .notice { margin: 0; padding: 11px 14px; border-radius: 12px; }
   .notice.error { color: #8f2d2d; background: #fff0ee; }
+  .legacy-panel { display: grid; gap: 14px; padding: 18px; border: 1px solid #e4d4b8; border-radius: var(--radius-lg); background: #fffaf1; }
+  .legacy-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .legacy-heading h2 { margin: 6px 0; font-size: 1.25rem; }
+  .legacy-heading p { margin: 0; color: var(--ink-soft); font-size: 0.82rem; line-height: 1.55; }
+  .legacy-badge { flex: none; padding: 5px 9px; border-radius: 999px; color: #775013; background: #ffe9bd; font-size: 0.7rem; font-weight: 700; }
+  .legacy-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; }
+  .legacy-summary article { display: grid; gap: 4px; padding: 11px; border: 1px solid #eadcc5; border-radius: 11px; background: #fff; }
+  .legacy-summary span { color: var(--ink-soft); font-size: 0.72rem; }
+  .legacy-summary strong { color: #7a4815; font-size: 1.35rem; }
+  .legacy-list { display: grid; gap: 8px; }
+  .legacy-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 13px; border: 1px solid #eadcc5; border-radius: 11px; background: #fff; }
+  .legacy-row > div:first-child { display: grid; gap: 3px; }
+  .legacy-row small { color: var(--ink-soft); font-size: 0.72rem; }
+  .legacy-row dl { display: flex; gap: 16px; margin: 0; }
+  .legacy-row dl div { display: grid; justify-items: end; gap: 2px; }
+  .legacy-row dt { color: var(--ink-soft); font-size: 0.68rem; }
+  .legacy-row dd { margin: 0; font-weight: 700; }
   .summary-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
   .summary-grid article { display: grid; gap: 5px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--card); }
   .summary-grid span { color: var(--ink-soft); font-size: 0.75rem; }
@@ -179,10 +256,14 @@
   .text-link { display: inline-block; margin-top: 13px; color: var(--math-ink); font-size: 0.8rem; font-weight: 700; }
   @media (max-width: 850px) {
     .summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .legacy-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .columns { grid-template-columns: 1fr; }
   }
   @media (max-width: 520px) {
     .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .legacy-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .legacy-heading, .legacy-row { align-items: flex-start; flex-direction: column; }
+    .legacy-row dl { width: 100%; justify-content: space-between; }
     .point-row { flex-direction: column; }
     .next-review { justify-items: start; text-align: left; }
   }
