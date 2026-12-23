@@ -20,6 +20,7 @@
   ] as const;
 
   let pathname = $derived(page.url.pathname);
+  let isAdmin = $derived(pathname === "/admin" || pathname.startsWith("/admin/"));
   let isPublic = $derived(
     pathname === "/login" || pathname === "/register"
   );
@@ -55,6 +56,7 @@
   }
 
   onMount(() => {
+    if (isAdmin) return;
     void initializeAuth();
     if (
       typeof window !== "undefined" &&
@@ -68,7 +70,7 @@
   });
 
   $effect(() => {
-    if (typeof window === "undefined" || redirecting) return;
+    if (typeof window === "undefined" || redirecting || isAdmin) return;
     if (authState.status === "anonymous" && !isPublic) {
       redirecting = true;
       const target = encodeURIComponent(currentPath());
@@ -93,15 +95,18 @@
   <meta name="theme-color" content="#FFFBF5" />
 </svelte:head>
 
-<div
-  class="site-shell"
-  class:is-public={isPublic}
-  class:is-chinese={pathname === "/chinese"}
-  class:is-english={pathname === "/english"}
-  class:is-math={pathname.startsWith("/math") || pathname === "/practice"}
-  class:is-home={pathname === "/"}
-  class:is-parent={isParent}
->
+{#if isAdmin}
+  {@render children()}
+{:else}
+  <div
+    class="site-shell"
+    class:is-public={isPublic}
+    class:is-chinese={pathname === "/chinese"}
+    class:is-english={pathname === "/english"}
+    class:is-math={pathname.startsWith("/math") || pathname === "/practice"}
+    class:is-home={pathname === "/"}
+    class:is-parent={isParent}
+  >
   <header class="topbar">
     <a class="brand" href="/" aria-label="小步学习首页">
       <span class="brand-mark" aria-hidden="true">
@@ -227,4 +232,5 @@
       {/each}
     </nav>
   {/if}
-</div>
+  </div>
+{/if}
