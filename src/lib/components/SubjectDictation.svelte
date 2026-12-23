@@ -57,6 +57,9 @@
     termId: number;
     term: string;
     word?: string;
+    dictationDisplay?: string | null;
+    dictationWord?: string | null;
+    dictationGrouped?: boolean;
     pinyin?: string | null;
     phonetic?: string | null;
     meaning?: string | null;
@@ -104,6 +107,9 @@
     occurrenceId: number | null;
     prompt: string;
     answer: string;
+    display?: string;
+    targetTerm?: string;
+    grouped?: boolean;
     detail: string;
     meaning: string;
   }
@@ -196,6 +202,25 @@
 
   function kindLabel(item: WordItem): string {
     return dictationKindLabel(subject, item);
+  }
+
+  function displayTerm(item: WordItem): string {
+    const display = String(item.dictationDisplay || item.word || item.term || "").trim();
+    return display || item.term;
+  }
+
+  function displayDictationAnswer(item: GradingItem | undefined): string {
+    if (!item) return "";
+    if (item.display) return item.display;
+    if (
+      item.grouped &&
+      item.targetTerm &&
+      item.answer &&
+      item.answer !== item.targetTerm
+    ) {
+      return `${item.targetTerm}（${item.answer}）`;
+    }
+    return item.answer || item.term || "";
   }
 
   function currentAnswerText(item: GradingItem | undefined): string {
@@ -1202,7 +1227,7 @@
             {#each visibleTodayWords as item}
               <article class="word-chip">
                 <span class="word-kind">{kindLabel(item)}</span>
-                <strong>{item.term}</strong>
+                <strong>{displayTerm(item)}</strong>
                 <span>{item.pinyin || item.phonetic || copy.pinyinFallback}</span>
                 <button
                   class="speak-button"
@@ -1277,7 +1302,7 @@
             {#each currentItems as item}
               <article class="word-chip">
                 <span class="word-kind">{kindLabel(item)}</span>
-                <strong>{item.term}</strong>
+                <strong>{displayTerm(item)}</strong>
                 <span>{item.pinyin || item.phonetic || copy.pinyinFallback}</span>
                 <button
                   class="speak-button"
@@ -1451,7 +1476,7 @@
         {#if currentGrading}
         <div class="grading-answer" aria-live="polite">
           <div class="grading-answer-word">
-            <strong class="dictation-answer">{currentGrading.answer}</strong>
+            <strong class="dictation-answer">{displayDictationAnswer(currentGrading)}</strong>
             <button
               class="inline-speak-button"
               type="button"
