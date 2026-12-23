@@ -55,7 +55,7 @@
     <h1 id="math-title">
       <span class="subject-name">数学</span>
       <span class="title-separator" aria-hidden="true">·</span>
-      <span>错题复习</span>
+      <span>基础学习</span>
     </h1>
   </header>
 
@@ -85,12 +85,11 @@
     </section>
 
     <section class="action-card">
+      <a class="primary-button" href="/practice?kind=math&subject=math">
+        开始诊断与练习
+      </a>
       {#if home.tasks.math.due > 0}
-        <a class="primary-button" href="/math/review">
-          {daily?.totals.attempts ? "继续今日复习" : "开始今日复习"}
-        </a>
-      {:else}
-        <div class="empty-copy">今天没有到期错题</div>
+        <a class="secondary-button" href="/math/review">错题复习</a>
       {/if}
       <a class="secondary-button" href="/math/library">题库</a>
     </section>
@@ -155,8 +154,7 @@
     font-size: 2rem;
   }
 
-  .metric span,
-  .empty-copy {
+  .metric span {
     color: var(--ink-soft);
     font-size: 0.88rem;
   }

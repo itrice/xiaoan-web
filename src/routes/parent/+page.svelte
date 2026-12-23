@@ -119,6 +119,29 @@
     </span>
     <span class="entry-arrow" aria-hidden="true">→</span>
   </a>
+
+  <div class="management-grid" aria-label="家庭与学习管理">
+    <a href="/parent/children">
+      <span class="manage-icon">孩</span>
+      <span><small>家庭</small><strong>孩子管理</strong><em>新增、编辑与归档孩子档案</em></span>
+      <i aria-hidden="true">→</i>
+    </a>
+    <a href="/parent/devices">
+      <span class="manage-icon">屏</span>
+      <span><small>终端</small><strong>设备管理</strong><em>在线状态、改绑、吊销与配对</em></span>
+      <i aria-hidden="true">→</i>
+    </a>
+    <a href="/parent/progress">
+      <span class="manage-icon">进</span>
+      <span><small>证据</small><strong>学习进度</strong><em>知识缺口、掌握阶段与复习安排</em></span>
+      <i aria-hidden="true">→</i>
+    </a>
+    <a href="/parent/weekly">
+      <span class="manage-icon">周</span>
+      <span><small>一周</small><strong>学习周报</strong><em>稳定知识点、优先缺口与家长行动</em></span>
+      <i aria-hidden="true">→</i>
+    </a>
+  </div>
 </section>
 
 <style>
@@ -269,8 +292,69 @@
     font-size: 1.15rem;
   }
 
+  .management-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .management-grid a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 15px 17px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    color: var(--ink);
+    background: var(--card);
+    text-decoration: none;
+  }
+
+  .management-grid a:hover {
+    border-color: color-mix(in srgb, var(--math) 42%, var(--line));
+  }
+
+  .manage-icon {
+    display: grid;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    place-items: center;
+    border-radius: 12px;
+    color: var(--math-ink);
+    background: var(--math-pale);
+    font-size: 0.86rem;
+    font-weight: 800;
+  }
+
+  .management-grid a > span:nth-child(2) {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+  }
+
+  .management-grid small,
+  .management-grid em {
+    color: var(--ink-soft);
+    font-size: 0.72rem;
+    font-style: normal;
+  }
+
+  .management-grid strong {
+    font-size: 0.95rem;
+  }
+
+  .management-grid i {
+    color: var(--math-ink);
+    font-style: normal;
+  }
+
   @media (max-width: 900px) {
     .subject-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .management-grid {
       grid-template-columns: minmax(0, 1fr);
     }
   }
