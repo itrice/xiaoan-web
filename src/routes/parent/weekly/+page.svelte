@@ -159,11 +159,27 @@
         </section>
       {/if}
     {:else}
-      <section class="empty-card">
-        <h2>这一周还没有 learning v2 学习记录</h2>
-        <p>先完成一次数学诊断，周报就会开始积累真实的掌握证据。</p>
-        <a class="primary-button" href="/practice?kind=math&subject=math">开始数学诊断</a>
-      </section>
+      {#if report.legacy?.hasData}
+        <section class="empty-card legacy-weekly">
+          <h2>这一周还没有 learning v2 学习记录</h2>
+          <p>
+            旧系统保留了 {report.legacy.count} 份历史日报/周报，最近一份是
+            {report.legacy.items[0]?.periodKey}。旧报告按当时教材保留，不会折算为新版周报。
+          </p>
+          <div class="legacy-report-list">
+            {#each report.legacy.items.slice(0, 8) as item}
+              <span>{item.reportType === "weekly" ? "周报" : "日报"} · {item.periodKey}</span>
+            {/each}
+          </div>
+          <a class="primary-button" href="/practice?kind=math&subject=math">开始数学诊断</a>
+        </section>
+      {:else}
+        <section class="empty-card">
+          <h2>这一周还没有 learning v2 学习记录</h2>
+          <p>先完成一次数学诊断，周报就会开始积累真实的掌握证据。</p>
+          <a class="primary-button" href="/practice?kind=math&subject=math">开始数学诊断</a>
+        </section>
+      {/if}
     {/if}
   {/if}
 </section>
@@ -214,6 +230,9 @@
   .limitations p { margin: 4px 0 0; }
   .empty-card { display: grid; justify-items: center; gap: 10px; padding: 32px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--card); text-align: center; }
   .empty-card h2, .empty-card p { margin: 0; }
+  .legacy-weekly { background: #fffaf1; border-color: #e4d4b8; }
+  .legacy-report-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .legacy-report-list span { padding: 5px 9px; border: 1px solid #eadcc5; border-radius: 999px; color: #775013; background: #fff; font-size: 0.76rem; }
   @media (max-width: 780px) {
     .page-heading { align-items: flex-start; flex-direction: column; }
     .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -116,6 +116,35 @@ export interface LearningProgressPoint {
   updatedAt: string;
 }
 
+export interface LegacyProgressKnowledgePoint {
+  subject: "math";
+  knowledgePoint: string;
+  mistakeCount: number;
+  masteredMistakes: number;
+  activeMistakes: number;
+  attemptCount: number;
+  firstMistakeAt: string | null;
+  lastStudiedAt: string | null;
+}
+
+export interface LegacyProgress {
+  source: "legacy";
+  hasData: boolean;
+  range: { from: string | null; to: string | null };
+  totals: {
+    mistakes: number;
+    activeMistakes: number;
+    masteredMistakes: number;
+    attempts: number;
+    knowledgePoints: number;
+    reports: number;
+    masteryEvidence: number;
+    reviewSchedules: number;
+  };
+  knowledgePoints: LegacyProgressKnowledgePoint[];
+  note: string;
+}
+
 export interface LearningProgress {
   student: { id: number; name: string; grade: number };
   generatedAt: string;
@@ -139,6 +168,19 @@ export interface LearningProgress {
     reason: string;
     reviewDueAt: string | null;
   } | null;
+  legacy?: LegacyProgress;
+}
+
+export interface LegacyWeeklyReport {
+  source: "legacy";
+  hasData: boolean;
+  count: number;
+  latestReportAt: string | null;
+  items: Array<{
+    reportType: string;
+    periodKey: string;
+    createdAt: string;
+  }>;
 }
 
 export interface LearningWeeklyReport {
@@ -173,6 +215,7 @@ export interface LearningWeeklyReport {
   parentAction: string;
   encouragement: string;
   limitations: string[];
+  legacy?: LegacyWeeklyReport;
 }
 
 export interface LearningEventInput {
