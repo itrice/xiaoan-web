@@ -2,9 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   dictationPauseSeconds,
-  findChineseVoice,
-  findEnglishVoice,
-  isChineseVoice,
   unicodeLength
 } from "../src/lib/dictation-playback.ts";
 import {
@@ -23,38 +20,6 @@ test("听写间隔按 Unicode 字符数计算", () => {
   assert.equal(dictationPauseSeconds("春暖花开"), 11);
   assert.equal(unicodeLength("𠀀"), 1);
   assert.equal(unicodeLength("𠀀月"), 2);
-});
-
-test("只选择可用的中文语音", () => {
-  const chinese = { name: "Test", lang: "zh-CN" };
-  assert.equal(isChineseVoice(chinese), true);
-  assert.equal(
-    isChineseVoice({ name: "Microsoft Mandarin", lang: "en-US" }),
-    true
-  );
-  assert.equal(
-    findChineseVoice([
-      { name: "English", lang: "en-US" },
-      chinese
-    ]),
-    chinese
-  );
-  assert.equal(
-    findChineseVoice([{ name: "English", lang: "en-US" }]),
-    null
-  );
-});
-
-test("英语兜底只选择可用英语语音", () => {
-  const english = { name: "Test", lang: "en-US" };
-  assert.equal(
-    findEnglishVoice([
-      { name: "中文", lang: "zh-CN" },
-      english
-    ]),
-    english
-  );
-  assert.equal(findEnglishVoice([{ name: "中文", lang: "zh-CN" }]), null);
 });
 
 test("中文语音按完整词条查找并生成固定路径", () => {

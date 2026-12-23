@@ -1,11 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { api } from "../api";
-  import {
-    dictationPauseSeconds,
-    findChineseVoice,
-    findEnglishVoice
-  } from "../dictation-playback";
+  import { dictationPauseSeconds } from "../dictation-playback";
   import { runDoubleRead } from "../dictation-cycle";
   import {
     hasUnheardDictationItems,
@@ -223,41 +219,18 @@
     return item.answer || item.term || "";
   }
 
+  function dictationAudioTerm(
+    item: WordItem | DictationItem | undefined
+  ): string {
+    if (!item) return "";
+    const answer = "answer" in item ? item.answer : "";
+    return String(
+      item.dictationWord || answer || item.term || item.word || ""
+    ).trim();
+  }
+
   function currentAnswerText(item: GradingItem | undefined): string {
-    return (item?.answer || item?.term || "").trim();
-  }
-
-  function speechSupported(): boolean {
-    return (
-      typeof window !== "undefined" &&
-      "speechSynthesis" in window &&
-      "SpeechSynthesisUtterance" in window
-    );
-  }
-
-  async function loadSubjectVoice(): Promise<SpeechSynthesisVoice | null> {
-    if (!speechSupported()) return null;
-    const speech = window.speechSynthesis;
-    let voices = speech.getVoices();
-    if (!voices.length) {
-      await new Promise<void>((resolve) => {
-        let settled = false;
-        let timer = 0;
-        const finish = () => {
-          if (settled) return;
-          settled = true;
-          window.clearTimeout(timer);
-          speech.removeEventListener("voiceschanged", finish);
-          resolve();
-        };
-        timer = window.setTimeout(finish, 1000);
-        speech.addEventListener("voiceschanged", finish, { once: true });
-      });
-      voices = speech.getVoices();
-    }
-    return subject === "chinese"
-      ? findChineseVoice(voices)
-      : findEnglishVoice(voices);
+    return dictationAudioTerm(item);
   }
 
   function audioHash(
@@ -336,76 +309,6 @@
     });
   }
 
-  async function playBrowserSpeech(
-    text: string,
-    token: number
-  ): Promise<PlaybackResult> {
-    if (!text) {
-      return { ok: false, message: copy.currentAudioMissing };
-    }
-    if (!speechSupported()) {
-      return {
-        ok: false,
-        message: "当前设备无法播放语音，请使用手动听写。"
-      };
-    }
-
-    const voice = await loadSubjectVoice();
-    if (token !== speechToken) return { ok: false, cancelled: true };
-    if (!voice) {
-      return {
-        ok: false,
-        message: "当前设备无法播放语音，请使用手动听写。"
-      };
-    }
-
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = voice.lang || (subject === "chinese" ? "zh-CN" : "en-US");
-    utterance.voice = voice;
-    utterance.rate = 0.86;
-
-    return new Promise((resolve) => {
-      let settled = false;
-      const startTimer = window.setTimeout(() => {
-        finish(
-          false,
-          copy.playRetry
-        );
-      }, 3000);
-
-      const finish = (
-        ok: boolean,
-        message?: string,
-        cancelled = false
-      ) => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(startTimer);
-        if (playbackCleanup === cleanup) playbackCleanup = null;
-        resolve({ ok, message, cancelled });
-      };
-      const cleanup = () => finish(false, undefined, true);
-      playbackCleanup = cleanup;
-
-      utterance.onstart = () => window.clearTimeout(startTimer);
-      utterance.onend = () => finish(true);
-      utterance.onerror = (event) => {
-        const cancelled =
-          event.error === "canceled" || event.error === "interrupted";
-        finish(
-          false,
-          cancelled
-            ? undefined
-            : "播放失败，请重试或使用手动听写。",
-          cancelled
-        );
-      };
-
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterance);
-    });
-  }
-
   async function playDictationSpeech(
     text: string,
     onReadStarted?: () => void,
@@ -415,10 +318,16 @@
       return { ok: false, message: copy.currentAudioMissing };
     }
     const token = ++speechToken;
-    const preferred = await resolveSpeechSource(text);
+    let manifest: VocabAudioManifest;
+    try {
+      manifest = await loadVocabAudioManifest();
+    } catch {
+      return { ok: false, message: copy.audioManifestUnavailable };
+    }
     if (token !== speechToken) return { ok: false, cancelled: true };
-    // 同一次双次朗读固定使用同一语音来源：首轮降级后，第 2 轮沿用降级结果。
-    let activeSource: "prebuilt" | "browser" = preferred;
+    if (!audioHash(manifest, text)) {
+      return { ok: false, message: copy.audioNotPrepared };
+    }
 
     const outcome = await runDoubleRead({
       rounds,
@@ -428,17 +337,9 @@
         readStage = round === 1 ? "read1" : "read2";
         playbackState = "speaking";
         countdownSeconds = null;
-        const result = await playOneRound(text, activeSource, token);
-        if (
-          !result.ok &&
-          !result.cancelled &&
-          activeSource === "prebuilt" &&
-          token === speechToken
-        ) {
-          activeSource = "browser";
-          return playOneRound(text, activeSource, token);
-        }
-        return result;
+        const result = await playPrebuiltAudio(text, token);
+        if (result) return result;
+        return { ok: false, message: "预生成语音播放失败，请重试。" };
       },
       waitGap: async (milliseconds) => {
         if (token !== speechToken) return false;
@@ -456,32 +357,6 @@
     if (outcome.cancelled) return { ok: false, cancelled: true };
     if (!outcome.ok) return { ok: false, message: outcome.message };
     return { ok: true };
-  }
-
-  async function resolveSpeechSource(
-    text: string
-  ): Promise<"prebuilt" | "browser"> {
-    try {
-      const manifest = await loadVocabAudioManifest();
-      if (audioHash(manifest, text)) return "prebuilt";
-    } catch {
-      // 语音包不可用时继续使用浏览器语音兜底。
-    }
-    return "browser";
-  }
-
-  async function playOneRound(
-    text: string,
-    source: "prebuilt" | "browser",
-    token: number
-  ): Promise<PlaybackResult> {
-    if (source === "prebuilt") {
-      const prebuilt = await playPrebuiltAudio(text, token);
-      if (prebuilt && (prebuilt.ok || prebuilt.cancelled)) return prebuilt;
-      if (token !== speechToken) return { ok: false, cancelled: true };
-      return { ok: false, message: "预生成语音播放失败。" };
-    }
-    return playBrowserSpeech(text, token);
   }
 
   function cancelPlayback(): void {
@@ -502,7 +377,6 @@
     }
     countdownSeconds = null;
     readStage = "idle";
-    if (speechSupported()) window.speechSynthesis.cancel();
   }
 
   async function preloadUpcomingAudio(
@@ -1232,8 +1106,8 @@
                 <button
                   class="speak-button"
                   type="button"
-                  aria-label={`朗读 ${item.term}`}
-                  onclick={() => speak(item.term)}
+                  aria-label={`朗读 ${displayTerm(item)}`}
+                  onclick={() => speak(dictationAudioTerm(item))}
                 >
                   朗读
                 </button>
@@ -1307,8 +1181,8 @@
                 <button
                   class="speak-button"
                   type="button"
-                  aria-label={`朗读 ${item.term}`}
-                  onclick={() => speak(item.term)}
+                  aria-label={`朗读 ${displayTerm(item)}`}
+                  onclick={() => speak(dictationAudioTerm(item))}
                 >
                   朗读
                 </button>
