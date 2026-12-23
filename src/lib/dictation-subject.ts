@@ -16,7 +16,8 @@ export interface DictationSubjectCopy {
   newPhase: string;
   reviewPhase: string;
   currentAudioMissing: string;
-  playRetry: string;
+  audioNotPrepared: string;
+  audioManifestUnavailable: string;
   settingsMissing: string;
   planInvalid: string;
   planError: string;
@@ -52,7 +53,8 @@ export const DICTATION_COPY: Record<
     newPhase: "今日新字词",
     reviewPhase: "复习已学字词",
     currentAudioMissing: "当前字词缺少可朗读内容。",
-    playRetry: "播放未开始，请点击“朗读当前字词”重试或使用手动听写。",
+    audioNotPrepared: "当前字词的独立语音尚未准备完成，请联系家长补充语音后再试。",
+    audioManifestUnavailable: "预生成语音清单暂时不可用，请稍后重试。",
     settingsMissing:
       "家长还没有选择语文教材。请前往家长设置完成选择。",
     planInvalid: "当前语文教材已失效，请家长重新选择。",
@@ -84,7 +86,8 @@ export const DICTATION_COPY: Record<
     newPhase: "今日新词",
     reviewPhase: "复习已学单词",
     currentAudioMissing: "当前单词缺少可朗读内容。",
-    playRetry: "播放未开始，请点击“朗读当前单词”重试或使用手动听写。",
+    audioNotPrepared: "当前单词的独立语音尚未准备完成，请联系家长补充语音后再试。",
+    audioManifestUnavailable: "预生成语音清单暂时不可用，请稍后重试。",
     settingsMissing: "家长还没有选择英语词书。请前往家长设置完成选择。",
     planInvalid: "当前英语词书已失效，请家长重新选择。",
     planError: "英语训练计划暂时无法加载。",
