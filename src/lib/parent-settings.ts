@@ -1,6 +1,7 @@
 import { api } from "./api";
 import type {
   Semester,
+  TrainingPlanMode,
   VocabularyBook,
   VocabularyBooksResponse,
   VocabularySettings
@@ -14,17 +15,23 @@ export interface SubjectTrainingPlan {
   textbookName: string;
   totalWords: number;
   remainingNewWords: number;
+  planMode: TrainingPlanMode | null;
   durationDays: number | null;
   startedOn: string | null;
   targetDate: string | null;
   daysRemaining: number | null;
   recommendedDays: number;
   dailyLimit: number;
+  dailyNewCount: number | null;
   todayNewCount: number;
   dueReviewCount: number;
   activeReviewCount: number;
   masteredReviewCount: number;
 }
+
+export type TrainingPlanInput =
+  | { durationDays: number }
+  | { dailyNewCount: number };
 
 export async function getSubjectTextbooks(
   subject: ParentSubject
@@ -61,11 +68,11 @@ export async function getSubjectTrainingPlan(
 export async function saveSubjectTrainingPlan(
   subject: ParentSubject,
   textbookId: number,
-  durationDays: number
+  input: TrainingPlanInput
 ): Promise<SubjectTrainingPlan> {
   return api<SubjectTrainingPlan>("/vocab/training-plan", {
     method: "PUT",
-    body: JSON.stringify({ subject, textbookId, durationDays })
+    body: JSON.stringify({ subject, textbookId, ...input })
   });
 }
 

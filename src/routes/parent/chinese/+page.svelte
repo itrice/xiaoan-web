@@ -9,10 +9,14 @@
     saveVocabTextbook,
     type SubjectTrainingPlan
   } from "../../../lib/parent-settings";
-  import type {
-    VocabularyBook,
-    VocabularyBooksResponse,
-    VocabularySettings
+  import {
+    estimateTrainingPlan,
+    parseTrainingDailyCount,
+    parseTrainingDuration,
+    type TrainingPlanMode,
+    type VocabularyBook,
+    type VocabularyBooksResponse,
+    type VocabularySettings
   } from "../../../lib/english-settings";
 
   type Tab = "textbook" | "plan";
@@ -30,9 +34,14 @@
   let plan = $state<SubjectTrainingPlan | null>(null);
   let planLoading = $state(false);
   let planError = $state("");
+  let planInputMode = $state<TrainingPlanMode>("duration");
   let planDays = $state("");
+  let planDailyCount = $state("");
   let savingPlan = $state(false);
-  let planFeedback = $state("");
+  let planFeedback = $state<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
 
   let textbooks = $derived(booksResponse?.textbooks ?? []);
   let currentBook = $derived(
@@ -40,6 +49,17 @@
   );
   let selectedDiffers = $derived(
     selectedId != null && selectedId !== currentId
+  );
+  let planEstimate = $derived(
+    estimateTrainingPlan({
+      mode: planInputMode,
+      durationDays: parseTrainingDuration(planDays),
+      dailyNewCount: parseTrainingDailyCount(
+        planDailyCount,
+        plan?.dailyLimit ?? 100
+      ),
+      plan
+    })
   );
 
   function errorText(cause: unknown, fallback: string) {
@@ -79,7 +99,7 @@
         storedSettings.textbooks?.chinese ?? books.currentTextbookId ?? null;
       currentId = id;
       selectedId = id;
-      planFeedback = "";
+      planFeedback = null;
     } catch (cause) {
       loadError = errorText(cause, "语文教材读取失败，请重试");
     } finally {
@@ -95,11 +115,28 @@
     }
     planLoading = true;
     planError = "";
-    planFeedback = "";
+    planFeedback = null;
     try {
       const data = await getSubjectTrainingPlan("chinese", currentId);
       plan = data;
+      planInputMode = data.planMode ?? "duration";
       planDays = String(data.durationDays ?? data.recommendedDays ?? "");
+      planDailyCount =
+        data.dailyNewCount !== null
+          ? String(data.dailyNewCount)
+          : data.remainingNewWords > 0
+            ? String(
+                Math.min(
+                  data.dailyLimit,
+                  Math.max(
+                    1,
+                    Math.ceil(
+                      data.remainingNewWords / data.recommendedDays
+                    )
+                  )
+                )
+              )
+            : "";
     } catch (cause) {
       plan = null;
       planError = errorText(cause, "学习计划读取失败，请重试");
@@ -129,20 +166,50 @@
 
   async function savePlan() {
     if (savingPlan || currentId == null) return;
-    const days = Number(planDays);
-    if (!Number.isInteger(days) || days < 1 || days > 3650) {
-      planError = "完成天数需为 1～3650 的整数";
+    const days = parseTrainingDuration(planDays);
+    const maxDailyCount = plan?.dailyLimit ?? 100;
+    const dailyCount = parseTrainingDailyCount(
+      planDailyCount,
+      maxDailyCount
+    );
+    if (planInputMode === "duration" && !days) {
+      planFeedback = {
+        kind: "error",
+        text: "完成天数需为 1～3650 的整数"
+      };
+      return;
+    }
+    if (planInputMode === "daily" && !dailyCount) {
+      planFeedback = {
+        kind: "error",
+        text: `每日字词数需为 1～${maxDailyCount} 的整数`
+      };
+      return;
+    }
+    if (planInputMode === "daily" && plan?.remainingNewWords === 0) {
+      planFeedback = {
+        kind: "error",
+        text: "当前没有剩余新词，无法按每日字词数计算计划天数"
+      };
       return;
     }
     savingPlan = true;
-    planError = "";
-    planFeedback = "";
+    planFeedback = null;
     try {
-      await saveSubjectTrainingPlan("chinese", currentId, days);
+      await saveSubjectTrainingPlan(
+        "chinese",
+        currentId,
+        planInputMode === "duration"
+          ? { durationDays: days! }
+          : { dailyNewCount: dailyCount! }
+      );
       await loadPlan();
-      planFeedback = "计划已保存";
+      planFeedback = { kind: "success", text: "计划已保存" };
     } catch (cause) {
-      planError = errorText(cause, "计划保存失败，请稍后重试");
+      planFeedback = {
+        kind: "error",
+        text: errorText(cause, "计划保存失败，请稍后重试")
+      };
     } finally {
       savingPlan = false;
     }
@@ -284,36 +351,109 @@
           </div>
 
           <div class="plan-dates">
+            {#if plan.planMode}
+              <span>
+                计划方式：{plan.planMode === "daily" ? "按每日词数" : "按完成天数"}
+              </span>
+            {/if}
             <span>计划天数：{plan.durationDays ?? "未设置"}</span>
+            {#if plan.dailyNewCount !== null}
+              <span>每日新字词：{plan.dailyNewCount}</span>
+            {/if}
             <span>开始日期：{plan.startedOn || "未开始"}</span>
             <span>目标日期：{plan.targetDate || "未设置"}</span>
             <span>剩余天数：{plan.daysRemaining ?? "—"}</span>
           </div>
 
-          <div class="plan-editor">
-            <label>
-              <span>完成天数</span>
+          <fieldset class="plan-mode">
+            <legend>计划方式</legend>
+            <label
+              class="plan-mode-option"
+              class:is-selected={planInputMode === "duration"}
+            >
               <input
-                type="number"
-                min="1"
-                max="3650"
-                step="1"
-                bind:value={planDays}
-                aria-label="完成天数"
+                type="radio"
+                name="chinese-plan-mode"
+                value="duration"
+                bind:group={planInputMode}
               />
+              <span>按完成天数</span>
             </label>
+            <label
+              class="plan-mode-option"
+              class:is-selected={planInputMode === "daily"}
+            >
+              <input
+                type="radio"
+                name="chinese-plan-mode"
+                value="daily"
+                bind:group={planInputMode}
+              />
+              <span>按每日词数</span>
+            </label>
+          </fieldset>
+
+          <div class="plan-editor">
+            {#if planInputMode === "duration"}
+              <label>
+                <span>完成天数</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="3650"
+                  step="1"
+                  bind:value={planDays}
+                  aria-label="完成天数"
+                  aria-describedby="chinese-plan-help"
+                />
+              </label>
+            {:else}
+              <label>
+                <span>每天字词数</span>
+                <input
+                  type="number"
+                  min="1"
+                  max={plan.dailyLimit}
+                  step="1"
+                  bind:value={planDailyCount}
+                  aria-label="每天字词数"
+                  aria-describedby="chinese-plan-help"
+                />
+              </label>
+            {/if}
             <button
               class="primary-button"
               type="button"
               disabled={savingPlan}
               onclick={savePlan}
             >{savingPlan ? "保存中…" : "保存计划"}</button>
-            {#if planFeedback}
-              <span class="feedback" role="status">{planFeedback}</span>
-            {/if}
           </div>
+          <p class="plan-hint" id="chinese-plan-help">
+            {#if planInputMode === "duration"}
+              1～3650 天。
+              {#if planEstimate}
+                保存后预计每天约 {planEstimate.dailyNewCount} 个新字词。
+              {/if}
+            {:else}
+              每天 1～{plan.dailyLimit} 个新字词（不超过每日上限）。
+              {#if planEstimate}
+                保存后预计共 {planEstimate.durationDays} 天完成。
+              {:else if plan.remainingNewWords === 0}
+                当前没有剩余新词。
+              {/if}
+            {/if}
+          </p>
           {#if plan.durationDays == null}
             <p class="plan-hint">未设置计划，已填入推荐天数 {plan.recommendedDays} 天，保存后生效。</p>
+          {/if}
+          {#if planFeedback}
+            <p
+              class="feedback"
+              class:is-error={planFeedback.kind === "error"}
+              role={planFeedback.kind === "error" ? "alert" : "status"}
+            >
+              {planFeedback.text}
+            </p>
           {/if}
         {:else}
           <div class="inline-state">尚未读取到学习计划</div>
@@ -551,6 +691,10 @@
     font-size: 0.76rem;
   }
 
+  .feedback.is-error {
+    color: #8a3e2e;
+  }
+
   .plan-book {
     max-width: 60%;
     color: var(--ink-soft);
@@ -593,6 +737,47 @@
     gap: 10px 16px;
     color: var(--ink-soft);
     font-size: 0.75rem;
+  }
+
+  .plan-mode {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .plan-mode legend {
+    width: 100%;
+    margin-bottom: 6px;
+    color: var(--ink-soft);
+    font-size: 0.74rem;
+  }
+
+  .plan-mode-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--paper);
+    color: var(--ink-soft);
+    cursor: pointer;
+    font-size: 0.78rem;
+  }
+
+  .plan-mode-option.is-selected {
+    border-color: var(--chinese);
+    background: var(--chinese-pale);
+    color: var(--chinese-ink);
+  }
+
+  .plan-mode-option input {
+    margin: 0;
+    accent-color: var(--chinese);
   }
 
   .plan-editor {
