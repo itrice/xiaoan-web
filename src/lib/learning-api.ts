@@ -1,4 +1,5 @@
 import { api, apiBinary } from "./api";
+import type { CalculationLayout } from "./question-types";
 
 export type LearningKind = "math" | "dictation";
 export type LearningSubject = "math" | "chinese" | "english";
@@ -9,9 +10,17 @@ export interface LearningTaskAsset {
   altText: string;
 }
 
+export interface LearningMathPart {
+  partNo: number;
+  label: string;
+  prompt: string;
+  calculationLayout?: CalculationLayout | null;
+}
+
 export interface LearningPresentation {
   subject?: LearningSubject;
   question?: string;
+  parts?: LearningMathPart[];
   assets?: LearningTaskAsset[];
   knowledgePoint?: string;
   hint?: string;

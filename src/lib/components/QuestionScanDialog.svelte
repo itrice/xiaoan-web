@@ -125,6 +125,7 @@
       studentAnswer: string;
       suggestedAnswer: string;
       answerType: AnswerType;
+      calculationLayout: CalculationLayout | null;
     }>;
   } | null>(null);
 
@@ -843,7 +844,8 @@
         prompt: part.prompt || "",
         studentAnswer: part.studentAnswer || "",
         suggestedAnswer: part.suggestedAnswer || "",
-        answerType: part.answerType || "auto"
+        answerType: part.answerType || "auto",
+        calculationLayout: part.calculationLayout || null
       }))
     };
   }
@@ -895,7 +897,8 @@
           prompt: "",
           studentAnswer: "",
           suggestedAnswer: "",
-          answerType: "auto"
+          answerType: "auto",
+          calculationLayout: null
         }
       ]
     };
@@ -976,7 +979,13 @@
       questionType: next,
       calculationLayout: supportsCalculationLayout(next)
         ? candidateEdit.calculationLayout
-        : null
+        : null,
+      parts: supportsCalculationLayout(next)
+        ? candidateEdit.parts
+        : candidateEdit.parts.map((part) => ({
+            ...part,
+            calculationLayout: null
+          }))
     };
   }
 
@@ -991,14 +1000,19 @@
   async function saveCandidate() {
     if (!scan || !candidateEdit || !selectedCandidate || busy) return;
     const candidate = selectedCandidate;
-    const parts = candidateEdit.parts.length
-      ? candidateEdit.parts.map((part, index) => ({
+    const edit = candidateEdit;
+    const parts = edit.parts.length
+      ? edit.parts.map((part, index) => ({
           partNo: index + 1,
           label: part.label,
           prompt: part.prompt,
           studentAnswer: part.studentAnswer,
           suggestedAnswer: part.suggestedAnswer,
           answerType: part.answerType,
+          calculationLayout: normalizedCalculationLayout(
+            edit.questionType,
+            part.calculationLayout
+          ),
           answerSource: "user_confirmed" as const
         }))
       : undefined;
@@ -2213,6 +2227,37 @@
                         <input bind:value={part.studentAnswer} maxlength="2000" />
                       </label>
                     </div>
+                    {#if candidateEdit.questionType === "calculation"}
+                      <label class="field">
+                        <span>小问计算形式</span>
+                        <select
+                          value={part.calculationLayout ?? ""}
+                          onchange={(event) => {
+                            if (!candidateEdit) return;
+                            const nextLayout =
+                              (event.currentTarget
+                                .value as CalculationLayout) || null;
+                            candidateEdit = {
+                              ...candidateEdit,
+                              parts: candidateEdit.parts.map(
+                                (item, partIndex) =>
+                                  partIndex === index
+                                    ? {
+                                        ...item,
+                                        calculationLayout: nextLayout
+                                      }
+                                    : item
+                              )
+                            };
+                          }}
+                        >
+                          <option value="">沿用整题设置</option>
+                          {#each CALCULATION_LAYOUTS as layout}
+                            <option value={layout.value}>{layout.label}</option>
+                          {/each}
+                        </select>
+                      </label>
+                    {/if}
                     <label class="field">
                       <span>问题题干 / 提示</span>
                       <textarea bind:value={part.prompt} rows="2" maxlength="2000"></textarea>

@@ -1121,7 +1121,12 @@
                   <article>
                     <header>
                       <strong>{part.label || `问题 ${index + 1}`}</strong>
-                      <span>{answerTypeLabel(part.answerType)}</span>
+                      <span>
+                        {answerTypeLabel(part.answerType)}
+                        {#if part.calculationLayout}
+                          · {calculationLayoutLabel(part.calculationLayout)}
+                        {/if}
+                      </span>
                     </header>
                     {#if part.prompt}<p>{part.prompt}</p>{/if}
                     <div class="part-answer">

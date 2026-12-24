@@ -77,6 +77,7 @@ export interface QuestionPart {
   acceptedAnswers?: string[];
   answerType?: AnswerType;
   comparisonRule?: string;
+  calculationLayout?: CalculationLayout | null;
   knowledgePoint?: string;
   suggestedAnswer?: string;
 }
@@ -169,6 +170,7 @@ export interface QuestionPartInput {
   studentAnswer: string;
   acceptedAnswers: string[];
   answerType: AnswerType;
+  calculationLayout?: CalculationLayout | null;
 }
 
 export interface UpdateMistakePayload {
@@ -471,6 +473,7 @@ export interface ScanPart {
   studentAnswer: string;
   suggestedAnswer: string;
   answerType: AnswerType;
+  calculationLayout?: CalculationLayout | null;
   confidence: number | null;
   pendingReasons: string[];
   answerSource: "system_suggested" | "user_confirmed";
@@ -954,6 +957,7 @@ export interface CreateManualCandidateInput {
     studentAnswer: string;
     suggestedAnswer: string;
     answerType: AnswerType;
+    calculationLayout?: CalculationLayout | null;
   }>;
   region?: ScanRegion;
 }
