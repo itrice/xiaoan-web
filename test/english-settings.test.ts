@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   canManageWordbook,
+  estimateTrainingPlan,
   importStatusLabel,
   importSummary,
+  parseTrainingDailyCount,
   parseTrainingDuration,
   semesterLabel,
   vocabularyBookMeta
@@ -64,6 +66,65 @@ test("训练天数遵循 API 的 1 到 3650 整数约束", () => {
   for (const invalid of ["", "0", "1.5", "-1", "3651", "abc"]) {
     assert.equal(parseTrainingDuration(invalid), null);
   }
+});
+
+test("每日新词数遵循 API 和每日上限的整数约束", () => {
+  assert.equal(parseTrainingDailyCount("1", 5), 1);
+  assert.equal(parseTrainingDailyCount("5", 5), 5);
+  assert.equal(parseTrainingDailyCount(4, 25), 4);
+  for (const invalid of ["", "0", "1.5", "-1", "6", "101", "abc"]) {
+    assert.equal(parseTrainingDailyCount(invalid, 5), null);
+  }
+});
+
+test("听写计划的两种输入方式在保存前给出同一换算结果", () => {
+  const unsavedPlan = {
+    remainingNewWords: 10,
+    durationDays: null,
+    startedOn: null,
+    dailyLimit: 5,
+    dailyNewCount: null,
+    todayNewCount: 0
+  };
+  assert.deepEqual(
+    estimateTrainingPlan({
+      mode: "duration",
+      durationDays: 3,
+      dailyNewCount: null,
+      plan: unsavedPlan,
+      now: new Date("2026-12-18T02:00:00.000Z")
+    }),
+    { durationDays: 3, dailyNewCount: 4 }
+  );
+  assert.deepEqual(
+    estimateTrainingPlan({
+      mode: "daily",
+      durationDays: null,
+      dailyNewCount: 4,
+      plan: unsavedPlan,
+      now: new Date("2026-12-18T02:00:00.000Z")
+    }),
+    { durationDays: 3, dailyNewCount: 4 }
+  );
+
+  const completedToday = {
+    ...unsavedPlan,
+    remainingNewWords: 6,
+    durationDays: 3,
+    startedOn: "2026-12-18",
+    dailyNewCount: 4,
+    todayNewCount: 0
+  };
+  assert.deepEqual(
+    estimateTrainingPlan({
+      mode: "daily",
+      durationDays: null,
+      dailyNewCount: 4,
+      plan: completedToday,
+      now: new Date("2026-12-18T12:00:00.000Z")
+    }),
+    { durationDays: 3, dailyNewCount: 4 }
+  );
 });
 
 test("导入结果统计和行状态使用契约字段", () => {

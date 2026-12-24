@@ -3,13 +3,16 @@
   import { api } from "../../../lib/api";
   import {
     canManageWordbook,
+    estimateTrainingPlan,
     importStatusLabel,
     importSummary,
+    parseTrainingDailyCount,
     parseTrainingDuration,
     vocabularyBookMeta,
     type EnglishTrainingPlan,
     type ImportResult,
     type Semester,
+    type TrainingPlanMode,
     type VocabularyBook,
     type VocabularyBooksResponse,
     type VocabularySettings,
@@ -71,7 +74,9 @@
   let plan = $state<EnglishTrainingPlan | null>(null);
   let planLoading = $state(false);
   let planError = $state("");
+  let planInputMode = $state<TrainingPlanMode>("duration");
   let planDays = $state<string | number>("");
+  let planDailyCount = $state<string | number>("");
   let savingPlan = $state(false);
   let planFeedback = $state<{
     kind: "success" | "error";
@@ -102,6 +107,17 @@
   let savedDays = $derived(plan?.durationDays ?? null);
   let planNeedsConfiguration = $derived(
     Boolean(plan) && !planLoading && !planError && !savedDays
+  );
+  let planEstimate = $derived(
+    estimateTrainingPlan({
+      mode: planInputMode,
+      durationDays: parseTrainingDuration(planDays),
+      dailyNewCount: parseTrainingDailyCount(
+        planDailyCount,
+        plan?.dailyLimit ?? 100
+      ),
+      plan
+    })
   );
 
   function choosePlanBook(
@@ -161,7 +177,9 @@
     planError = "";
     planFeedback = null;
     plan = null;
+    planInputMode = "duration";
     planDays = "";
+    planDailyCount = "";
     if (!textbookId) {
       planLoading = false;
       return;
@@ -174,7 +192,14 @@
       );
       if (request !== planRequest) return;
       plan = nextPlan;
-      planDays = nextPlan.durationDays ? String(nextPlan.durationDays) : "";
+      planInputMode = nextPlan.planMode ?? "duration";
+      planDays = nextPlan.durationDays
+        ? String(nextPlan.durationDays)
+        : "";
+      planDailyCount =
+        nextPlan.dailyNewCount === null
+          ? ""
+          : String(nextPlan.dailyNewCount);
     } catch (error) {
       if (request !== planRequest) return;
       planError =
@@ -550,6 +575,11 @@
     event.preventDefault();
     const textbookId = planBookId;
     const durationDays = parseTrainingDuration(planDays);
+    const maxDailyCount = plan?.dailyLimit ?? 100;
+    const dailyNewCount = parseTrainingDailyCount(
+      planDailyCount,
+      maxDailyCount
+    );
     if (!textbookId) {
       planFeedback = {
         kind: "error",
@@ -557,10 +587,24 @@
       };
       return;
     }
-    if (!durationDays) {
+    if (planInputMode === "duration" && !durationDays) {
       planFeedback = {
         kind: "error",
         text: "完成天数需为 1–3650 的整数。"
+      };
+      return;
+    }
+    if (planInputMode === "daily" && !dailyNewCount) {
+      planFeedback = {
+        kind: "error",
+        text: `每日新词数需为 1–${maxDailyCount} 的整数。`
+      };
+      return;
+    }
+    if (planInputMode === "daily" && plan?.remainingNewWords === 0) {
+      planFeedback = {
+        kind: "error",
+        text: "当前没有剩余新词，无法按每日词数计算计划天数。"
       };
       return;
     }
@@ -593,7 +637,9 @@
         body: JSON.stringify({
           subject: "english",
           textbookId,
-          durationDays
+          ...(planInputMode === "duration"
+            ? { durationDays }
+            : { dailyNewCount })
         })
       });
       planSaved = true;
@@ -1021,6 +1067,34 @@
             </div>
           {:else}
             <form class="plan-form" onsubmit={savePlan}>
+              <fieldset class="plan-mode">
+                <legend>计划方式</legend>
+                <label
+                  class="plan-mode-option"
+                  class:is-selected={planInputMode === "duration"}
+                >
+                  <input
+                    type="radio"
+                    name="english-plan-mode"
+                    value="duration"
+                    bind:group={planInputMode}
+                  />
+                  <span>按完成天数</span>
+                </label>
+                <label
+                  class="plan-mode-option"
+                  class:is-selected={planInputMode === "daily"}
+                >
+                  <input
+                    type="radio"
+                    name="english-plan-mode"
+                    value="daily"
+                    bind:group={planInputMode}
+                  />
+                  <span>按每日词数</span>
+                </label>
+              </fieldset>
+
               <div class="plan-fields">
                 <label class="field">
                   <span>听写词书</span>
@@ -1033,20 +1107,49 @@
                     {/each}
                   </select>
                 </label>
-                <label class="field">
-                  <span>完成天数</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="3650"
-                    step="1"
-                    inputmode="numeric"
-                    bind:value={planDays}
-                    aria-describedby="plan-days-help"
-                  />
-                </label>
+                {#if planInputMode === "duration"}
+                  <label class="field">
+                    <span>完成天数</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="3650"
+                      step="1"
+                      inputmode="numeric"
+                      bind:value={planDays}
+                      aria-describedby="plan-input-help"
+                    />
+                  </label>
+                {:else}
+                  <label class="field">
+                    <span>每天新词数</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max={plan?.dailyLimit ?? 100}
+                      step="1"
+                      inputmode="numeric"
+                      bind:value={planDailyCount}
+                      aria-describedby="plan-input-help"
+                    />
+                  </label>
+                {/if}
               </div>
-              <p class="field-help" id="plan-days-help">1–3650 天</p>
+              <p class="field-help" id="plan-input-help">
+                {#if planInputMode === "duration"}
+                  1–3650 天。
+                  {#if planEstimate}
+                    保存后预计每天约 {planEstimate.dailyNewCount} 个新词。
+                  {/if}
+                {:else}
+                  每天 1–{plan?.dailyLimit ?? 100} 个新词（不超过每日上限）。
+                  {#if planEstimate}
+                    保存后预计共 {planEstimate.durationDays} 天完成。
+                  {:else if plan?.remainingNewWords === 0}
+                    当前没有剩余新词。
+                  {/if}
+                {/if}
+              </p>
 
               {#if planLoading}
                 <p class="inline-note" aria-live="polite">正在读取计划…</p>
@@ -1066,6 +1169,14 @@
                   <strong>{plan.textbookName}</strong>
                   <span>共 {plan.totalWords} 个单词</span>
                   <span>剩余新词 {plan.remainingNewWords}</span>
+                  {#if plan.planMode}
+                    <span>
+                      {plan.planMode === "daily" ? "按每日词数" : "按完成天数"}
+                    </span>
+                  {/if}
+                  {#if plan.dailyNewCount !== null}
+                    <span>每日新词 {plan.dailyNewCount} 个</span>
+                  {/if}
                   {#if plan.daysRemaining}
                     <span>计划剩余 {plan.daysRemaining} 天</span>
                   {/if}
@@ -1078,7 +1189,7 @@
                 {/if}
                 {#if planNeedsConfiguration}
                   <p class="configuration-hint">
-                    计划尚未设置，请填写完成天数后保存。
+                    计划尚未设置，请填写完成天数或每日新词数后保存。
                   </p>
                 {/if}
               {:else if !planBook}
@@ -1922,6 +2033,47 @@
   .plan-form {
     display: grid;
     gap: 10px;
+  }
+
+  .plan-mode {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .plan-mode legend {
+    width: 100%;
+    margin-bottom: 6px;
+    color: var(--ink-soft);
+    font-size: 0.74rem;
+  }
+
+  .plan-mode-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--paper);
+    color: var(--ink-soft);
+    cursor: pointer;
+    font-size: 0.78rem;
+  }
+
+  .plan-mode-option.is-selected {
+    border-color: var(--english);
+    background: var(--english-pale);
+    color: var(--english-ink);
+  }
+
+  .plan-mode-option input {
+    margin: 0;
+    accent-color: var(--english);
   }
 
   .plan-fields,

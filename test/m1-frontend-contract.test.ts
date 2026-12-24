@@ -69,3 +69,20 @@ test("Service Worker 不拦截私有 API 和听写音频", () => {
   assert.match(worker, /isVocabAudioRequest/);
   assert.match(worker, /PRIVATE_CACHE_CLEAR_MESSAGE/);
 });
+
+test("家长听写计划同时提供按天数和按每日词数两种设置", () => {
+  const english = readFileSync(
+    "src/routes/parent/english/+page.svelte",
+    "utf8"
+  );
+  const chinese = readFileSync(
+    "src/routes/parent/chinese/+page.svelte",
+    "utf8"
+  );
+  for (const source of [english, chinese]) {
+    assert.match(source, /按完成天数/);
+    assert.match(source, /按每日词数/);
+    assert.match(source, /dailyNewCount/);
+    assert.match(source, /estimateTrainingPlan/);
+  }
+});
