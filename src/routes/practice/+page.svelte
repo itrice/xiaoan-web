@@ -8,6 +8,7 @@
     createLearningEventId,
     createLearningSession,
     fetchLearningAudio,
+    fetchLearningTaskAsset,
     getLearningSession,
     isLearningKind,
     isSubjectForKind,
@@ -18,10 +19,12 @@
     type LearningEventInput,
     type LearningKind,
     type LearningSessionView,
-    type LearningSubject
+    type LearningSubject,
+    type LearningTaskAsset
   } from "../../lib/learning-api";
 
   type Selection = { kind: LearningKind; subject: LearningSubject };
+  type LoadedTaskAsset = LearningTaskAsset & { objectUrl: string };
 
   const chooser = [
     {
@@ -61,6 +64,11 @@
   let audioObjectUrl = "";
   let audioId = "";
   let requestSequence = 0;
+  let taskImages = $state<LoadedTaskAsset[]>([]);
+  let taskImagesLoading = $state(false);
+  let taskImagesError = $state("");
+  let taskImageRequest = 0;
+  let taskImageAbort: AbortController | null = null;
 
   let task = $derived(view?.task || null);
   let presentation = $derived(task?.presentation || null);
@@ -69,7 +77,16 @@
   let isFinished = $derived(
     Boolean(view && (view.completed || view.session.status === "completed" || view.session.status === "ended" || !view.task))
   );
-  let canSubmitTyped = $derived(Boolean(answerInput.trim()) && !busy);
+  let taskAssets = $derived(presentation?.assets || []);
+  let taskContentReady = $derived(
+    taskAssets.length === 0 ||
+      (!taskImagesLoading &&
+        !taskImagesError &&
+        taskImages.length === taskAssets.length)
+  );
+  let canSubmitTyped = $derived(
+    Boolean(answerInput.trim()) && taskContentReady && !busy
+  );
 
   function selectionTitle(value: Selection | null): string {
     if (!value) return "今日学习";
@@ -134,15 +151,73 @@
     }
   }
 
+  function releaseTaskImages() {
+    taskImageRequest += 1;
+    taskImageAbort?.abort();
+    taskImageAbort = null;
+    taskImagesLoading = false;
+    taskImagesError = "";
+    for (const image of taskImages) {
+      URL.revokeObjectURL(image.objectUrl);
+    }
+    taskImages = [];
+  }
+
+  async function loadTaskImages(nextTask = task) {
+    if (!nextTask || !view?.session.id) return;
+    const assets = nextTask.presentation.assets || [];
+    releaseTaskImages();
+    if (!assets.length) return;
+
+    const request = ++taskImageRequest;
+    const controller = new AbortController();
+    taskImageAbort = controller;
+    taskImagesLoading = true;
+    const loaded: LoadedTaskAsset[] = [];
+    try {
+      for (const asset of assets) {
+        const blob = await fetchLearningTaskAsset(
+          view.session.id,
+          nextTask.id,
+          asset.assetRef,
+          controller.signal
+        );
+        if (request !== taskImageRequest) {
+          for (const image of loaded) URL.revokeObjectURL(image.objectUrl);
+          return;
+        }
+        loaded.push({
+          ...asset,
+          objectUrl: URL.createObjectURL(blob)
+        });
+      }
+      taskImages = loaded;
+    } catch {
+      for (const image of loaded) URL.revokeObjectURL(image.objectUrl);
+      if (request !== taskImageRequest) return;
+      taskImagesError =
+        "这道题的题目图片暂时无法加载。图片没有显示完整前，请不要凭题目标题猜题。";
+    } finally {
+      if (request === taskImageRequest) {
+        taskImagesLoading = false;
+        taskImageAbort = null;
+      }
+    }
+  }
+
   function applyView(
     next: LearningSessionView,
     selectionValue: Selection,
     { keepFeedback = false }: { keepFeedback?: boolean } = {}
   ) {
     if (audioId !== (next.task?.presentation.audioId || "")) releaseAudio();
+    const previousTaskId = task?.id || "";
     view = next;
     answerInput = "";
     pendingEvent = null;
+    if ((next.task?.id || "") !== previousTaskId) {
+      void loadTaskImages(next.task || null);
+    }
     if (!keepFeedback) {
       feedbackMessage = next.result?.feedback || "";
     }
@@ -156,6 +231,7 @@
   async function openSelection(selectionValue: Selection, resume = true) {
     const sequence = ++requestSequence;
     releaseAudio();
+    releaseTaskImages();
     selection = selectionValue;
     view = null;
     errorMessage = "";
@@ -211,6 +287,7 @@
   function returnToChooser() {
     requestSequence += 1;
     releaseAudio();
+    releaseTaskImages();
     selection = null;
     view = null;
     errorMessage = "";
@@ -328,6 +405,7 @@
   onDestroy(() => {
     requestSequence += 1;
     releaseAudio();
+    releaseTaskImages();
   });
 </script>
 
@@ -590,6 +668,45 @@
           <h2>{taskLabel(task.phase || task.taskKind)}</h2>
           <p class="question-copy">{presentation.question}</p>
 
+          {#if taskAssets.length}
+            <div
+              class="question-images"
+              aria-label="原题图片"
+              aria-busy={taskImagesLoading}
+            >
+              <p class="question-image-caption">
+                原题图片（OCR 保存的原题区域，或题目中的示意图）
+              </p>
+              {#if taskImagesLoading}
+                <div class="question-image-state" role="status">
+                  <span class="image-loader" aria-hidden="true"></span>
+                  <span>正在加载题目图片…</span>
+                </div>
+              {:else if taskImagesError}
+                <div class="question-image-state error" role="alert">
+                  <strong>题目图片还没有显示完整</strong>
+                  <p>{taskImagesError}</p>
+                  <button
+                    class="secondary-action"
+                    type="button"
+                    onclick={() => void loadTaskImages()}
+                  >
+                    重新加载题目图片
+                  </button>
+                </div>
+              {:else}
+                {#each taskImages as image, index (image.assetRef)}
+                  <figure>
+                    <img
+                      src={image.objectUrl}
+                      alt={image.altText || `题目图片 ${index + 1}`}
+                    />
+                  </figure>
+                {/each}
+              {/if}
+            </div>
+          {/if}
+
           {#if presentation.hint}
             <div class="hint-box">
               <strong>提示 {task.hintLevel}</strong>
@@ -620,7 +737,7 @@
                 autocomplete="off"
                 bind:value={answerInput}
                 placeholder="写出结果或解题思路要点…"
-                disabled={busy}
+                disabled={busy || !taskContentReady}
               />
             </label>
             <button class="primary-action" type="submit" disabled={!canSubmitTyped || !can("submit_answer")}>
@@ -975,6 +1092,74 @@
   .math-stage {
     display: grid;
     gap: 14px;
+  }
+
+  .question-images {
+    display: grid;
+    gap: 12px;
+    margin: 2px 0 4px;
+  }
+
+  .question-image-caption {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .question-images figure {
+    overflow: hidden;
+    margin: 0;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: #fff;
+  }
+
+  .question-images img {
+    display: block;
+    width: 100%;
+    max-height: 68dvh;
+    object-fit: contain;
+  }
+
+  .question-image-state {
+    display: grid;
+    min-height: 110px;
+    place-items: center;
+    align-content: center;
+    gap: 8px;
+    padding: 18px;
+    border: 1px dashed var(--line);
+    border-radius: var(--radius-md);
+    color: var(--ink-soft);
+    background: var(--math-pale);
+    text-align: center;
+  }
+
+  .question-image-state.error {
+    border-color: #e4b8a9;
+    color: #8a3e2e;
+    background: var(--error-pale);
+  }
+
+  .question-image-state strong,
+  .question-image-state p {
+    margin: 0;
+  }
+
+  .image-loader {
+    width: 24px;
+    height: 24px;
+    border: 3px solid rgba(63, 100, 82, 0.18);
+    border-top-color: var(--math-ink);
+    border-radius: 50%;
+    animation: image-spin 0.9s linear infinite;
+  }
+
+  @keyframes image-spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   .task-card h2 {
