@@ -74,6 +74,8 @@ test("数学练习通过任务快照附件安全加载题面图片", () => {
     "utf8"
   );
   assert.match(learningSource, /export interface LearningTaskAsset/);
+  assert.match(learningSource, /export interface LearningMathPart/);
+  assert.match(learningSource, /parts\?: LearningMathPart\[\]/);
   assert.match(
     learningSource,
     /\/learning\/v2\/sessions\/\$\{encodeURIComponent\(sessionId\)\}/
@@ -84,8 +86,57 @@ test("数学练习通过任务快照附件安全加载题面图片", () => {
   assert.match(practiceSource, /URL\.createObjectURL\(blob\)/);
   assert.match(practiceSource, /URL\.revokeObjectURL/);
   assert.match(practiceSource, /taskContentReady/);
+  assert.match(practiceSource, /presentation\.parts\?\.length/);
+  assert.match(practiceSource, /aria-label="题目小问"/);
+  assert.match(practiceSource, /class="question-part-prompt"/);
   assert.match(practiceSource, /原题图片（OCR 保存的原题区域，或题目中的示意图）/);
   assert.doesNotMatch(practiceSource, /\/api\/attachments|displayUrl|originalUrl/);
+});
+
+test("计算题编辑、扫描与练习统一保留小问级计算形式", () => {
+  const questionTypes = readFileSync(
+    "src/lib/question-bank.ts",
+    "utf8"
+  );
+  const learningApi = readFileSync(
+    "src/lib/learning-api.ts",
+    "utf8"
+  );
+  const editor = readFileSync(
+    "src/lib/components/QuestionEditorDialog.svelte",
+    "utf8"
+  );
+  const scan = readFileSync(
+    "src/lib/components/QuestionScanDialog.svelte",
+    "utf8"
+  );
+  const practice = readFileSync(
+    "src/routes/practice/+page.svelte",
+    "utf8"
+  );
+  const questionBank = readFileSync(
+    "src/routes/parent/question-bank/+page.svelte",
+    "utf8"
+  );
+
+  assert.match(
+    learningApi,
+    /export interface LearningMathPart[\s\S]*calculationLayout\?: CalculationLayout \| null/
+  );
+  assert.match(
+    questionTypes,
+    /export interface QuestionPartInput[\s\S]*calculationLayout\?: CalculationLayout \| null/
+  );
+  assert.match(questionTypes, /export interface ScanPart[\s\S]*calculationLayout\?/);
+  for (const source of [editor, scan]) {
+    assert.match(source, /小问计算形式/);
+    assert.match(source, /沿用整题设置/);
+    assert.match(source, /calculationLayout: normalizedCalculationLayout/);
+  }
+  assert.match(practice, /presentation\.parts\?\.length/);
+  assert.match(practice, /calculationLayoutLabel\(part\.calculationLayout\)/);
+  assert.match(practice, /class="question-layout-chip"/);
+  assert.match(questionBank, /part\.calculationLayout/);
 });
 
 test("Service Worker 不拦截私有 API 和听写音频", () => {

@@ -3,6 +3,8 @@
   import { page } from "$app/state";
   import { authState } from "../../lib/auth.svelte";
   import type { ApiError } from "../../lib/api";
+  import { protectedImage } from "../../lib/protected-image";
+  import { calculationLayoutLabel } from "../../lib/question-types";
   import {
     clearLearningSessionId,
     createLearningEventId,
@@ -668,6 +670,28 @@
           <h2>{taskLabel(task.phase || task.taskKind)}</h2>
           <p class="question-copy">{presentation.question}</p>
 
+          {#if presentation.parts?.length}
+            <ol class="question-parts" aria-label="题目小问">
+              {#each presentation.parts as part (part.partNo)}
+                <li class="question-part">
+                  <span class="question-part-meta">
+                    <span class="question-part-label">
+                      {part.label || `第 ${part.partNo} 小问`}
+                    </span>
+                    {#if part.calculationLayout}
+                      <span class="question-layout-chip">
+                        {calculationLayoutLabel(part.calculationLayout)}
+                      </span>
+                    {/if}
+                  </span>
+                  {#if part.prompt}
+                    <span class="question-part-prompt">{part.prompt}</span>
+                  {/if}
+                </li>
+              {/each}
+            </ol>
+          {/if}
+
           {#if taskAssets.length}
             <div
               class="question-images"
@@ -698,7 +722,7 @@
                 {#each taskImages as image, index (image.assetRef)}
                   <figure>
                     <img
-                      src={image.objectUrl}
+                      use:protectedImage={image.objectUrl}
                       alt={image.altText || `题目图片 ${index + 1}`}
                     />
                   </figure>
@@ -1100,6 +1124,53 @@
     margin: 2px 0 4px;
   }
 
+  .question-parts {
+    display: grid;
+    gap: 9px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .question-part {
+    display: grid;
+    grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--math-pale);
+  }
+
+  .question-part-label {
+    color: var(--math-ink);
+    font-weight: 750;
+    white-space: nowrap;
+  }
+
+  .question-part-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .question-layout-chip {
+    padding: 2px 7px;
+    border: 1px solid color-mix(in srgb, var(--math-ink) 30%, transparent);
+    border-radius: 999px;
+    color: var(--math-ink);
+    font-size: 0.76rem;
+    font-weight: 700;
+  }
+
+  .question-part-prompt {
+    color: var(--ink);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+
   .question-image-caption {
     margin: 0;
     color: var(--ink-soft);
@@ -1403,6 +1474,11 @@
 
     .task-card {
       padding: 20px 16px;
+    }
+
+    .question-part {
+      grid-template-columns: 1fr;
+      gap: 4px;
     }
 
     .progress-copy {
