@@ -1,8 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { api } from "../../../lib/api";
-  import { authState } from "../../../lib/auth.svelte";
-  import AutoWaitSetting from "../../../lib/components/AutoWaitSetting.svelte";
   import {
     canManageWordbook,
     estimateTrainingPlan,
@@ -1226,10 +1224,6 @@
             </p>
           {/if}
         </section>
-        <AutoWaitSetting
-          subject="english"
-          studentId={authState.currentStudent?.id ?? null}
-        />
         {/if}
       </div>
     </div>
