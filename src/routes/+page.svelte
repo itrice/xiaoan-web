@@ -193,7 +193,7 @@
         kind: "math",
         label: "数学",
         name: "数学基础",
-        href: "/practice?kind=math&subject=math",
+        href: "/math",
         status: mathDone ? "done" : mathTask ? "pending" : "empty",
         progress: percent(
           home.tasks.math.mastered || 0,
