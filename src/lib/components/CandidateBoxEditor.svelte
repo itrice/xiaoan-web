@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { protectedImage } from "../protected-image";
   import type { ScanRegion } from "../question-bank";
 
   export interface CandidateBoxItem {
@@ -148,7 +149,7 @@
 
 <div class="box-stage" bind:this={stageEl}>
   <div class="box-image-wrap">
-    <img src={imageUrl} alt={imageAlt} />
+    <img use:protectedImage={imageUrl} alt={imageAlt} />
     <!-- 灰色遮罩覆盖全图，已选题框处挖空，凸显选中的题 -->
     <svg class="dim-layer" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <defs>

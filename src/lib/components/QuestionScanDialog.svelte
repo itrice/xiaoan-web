@@ -42,6 +42,7 @@
   } from "../question-solution";
   import CandidateBoxEditor, { type CandidateBoxItem } from "./CandidateBoxEditor.svelte";
   import QuestionCropDialog from "./QuestionCropDialog.svelte";
+  import { protectedImage } from "../protected-image";
 
   interface Props {
     subject: QuestionSubject;
@@ -1511,7 +1512,7 @@
         <div class="processing-stage">
           {#if imageUrl}
             <div class="processing-canvas">
-              <img src={imageUrl} alt="待识别作业页" />
+              <img use:protectedImage={imageUrl} alt="待识别作业页" />
               <div class="processing-overlay" role="status" aria-live="polite">
                 {#if scanProcessing}<span class="spinner" aria-hidden="true"></span>{/if}
                 <strong>{pollNote || (scan ? stageLabel(scan.stage) : "正在上传图片…")}</strong>
@@ -1742,7 +1743,10 @@
                 >
                   <span class="candidate-thumb">
                     {#if candidate.imageUrl}
-                      <img src={candidate.imageUrl} alt={`候选 ${candidate.candidateNo} 裁剪图`} />
+                      <img
+                        use:protectedImage={candidate.imageUrl}
+                        alt={`候选 ${candidate.candidateNo} 裁剪图`}
+                      />
                     {:else}
                       <span class="thumb-fallback">题</span>
                     {/if}
@@ -1851,7 +1855,7 @@
                 <div class="candidate-preview-wrap">
                   <img
                     class="candidate-preview"
-                    src={selectedCandidate.imageUrl}
+                    use:protectedImage={selectedCandidate.imageUrl}
                     alt={`候选 ${selectedCandidate.candidateNo}`}
                   />
                   {#if failureFocus?.target?.region}
@@ -1901,7 +1905,10 @@
                       onpointermove={splitPointerMove}
                       onpointerup={splitPointerUp}
                     >
-                      <img src={selectedCandidate.imageUrl} alt={`候选 ${selectedCandidate.candidateNo} 拆题区域`} />
+                      <img
+                        use:protectedImage={selectedCandidate.imageUrl}
+                        alt={`候选 ${selectedCandidate.candidateNo} 拆题区域`}
+                      />
                       {#each splitRegions as region, index}
                         <span
                           class="split-box"

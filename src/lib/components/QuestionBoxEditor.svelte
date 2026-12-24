@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { protectedImage } from "../protected-image";
   import type { OcrQuestion, ScanRegion } from "../question-bank";
 
   interface Props {
@@ -121,7 +122,7 @@
 
 <div class="box-stage" bind:this={stageEl}>
   <div class="box-image-wrap">
-    <img src={imageUrl} alt={imageAlt} />
+    <img use:protectedImage={imageUrl} alt={imageAlt} />
     {#if focusedId === null}
       <div class="dim" aria-hidden="true"></div>
     {/if}

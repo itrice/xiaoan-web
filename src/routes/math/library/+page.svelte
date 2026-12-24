@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { api } from "../../../lib/api";
   import QuestionTagEditor from "../../../lib/components/QuestionTagEditor.svelte";
+  import { protectedImage } from "../../../lib/protected-image";
   import {
     listQuestionTags,
     type TagSummary
@@ -454,7 +455,10 @@
           {#if selected.attachments?.length}
             <div class="attachment-list">
               {#each selected.attachments as attachment}
-                <img src={attachment.displayUrl} alt="题目附件" />
+                <img
+                  use:protectedImage={attachment.displayUrl}
+                  alt="题目附件"
+                />
               {/each}
             </div>
           {/if}
