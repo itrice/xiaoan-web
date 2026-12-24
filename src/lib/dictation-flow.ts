@@ -59,6 +59,17 @@ export function dictationNavigation(
   };
 }
 
+export function canCompleteDictation(
+  flow: DictationFlow,
+  allowedActions: readonly string[]
+): boolean {
+  return (
+    flow.phase === "dictation" &&
+    flow.isLast &&
+    allowedActions.includes("begin_grading")
+  );
+}
+
 export function autoWaitNextAction(
   flow: DictationFlow
 ): "next_item" | "begin_grading" | null {
