@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { authState } from "../../../lib/auth.svelte";
+  import AutoWaitSetting from "../../../lib/components/AutoWaitSetting.svelte";
   import {
     bookMeta,
     getSubjectTextbooks,
@@ -459,6 +461,12 @@
           <div class="inline-state">尚未读取到学习计划</div>
         {/if}
       </section>
+    {/if}
+    {#if tab === "plan"}
+      <AutoWaitSetting
+        subject="chinese"
+        studentId={authState.currentStudent?.id ?? null}
+      />
     {/if}
   {/if}
 </section>

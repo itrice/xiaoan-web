@@ -76,6 +76,35 @@ export interface LearningResult {
   feedback: string;
 }
 
+export interface DictationFlow {
+  policyVersion: string;
+  phase: "dictation" | "grading" | "retry" | "result";
+  autoWaitSeconds: number;
+  autoWaitRemainingSeconds: number | null;
+  firstPassTotal: number;
+  firstPassCompleted: number;
+  retryTotal: number;
+  retryCompleted: number;
+  pendingRetryCount: number;
+  currentIndex: number;
+  currentTotal: number;
+  isFirst: boolean;
+  isLast: boolean;
+  nextReviewAt: string | null;
+}
+
+export interface DictationResult {
+  answers: string[];
+  summary: {
+    total: number;
+    correctCount: number;
+    incorrectCount: number;
+    repairedCount: number;
+    retryCount: number;
+    nextReviewAt: string | null;
+  };
+}
+
 export interface LearningSessionView {
   session: {
     id: string;
@@ -95,7 +124,18 @@ export interface LearningSessionView {
   allowedActions: string[];
   completed: boolean;
   mathFlow?: MathFlow;
+  dictationFlow?: DictationFlow | null;
+  dictationResult?: DictationResult | null;
   result?: LearningResult;
+}
+
+export interface DictationSettings {
+  childId: number;
+  subject: "chinese" | "english";
+  autoWaitSeconds: number;
+  updatedAt: string | null;
+  defaultUsed: boolean;
+  appliesTo: "next_session";
 }
 
 export interface LearningProgressPoint {
@@ -223,9 +263,15 @@ export interface LearningEventInput {
   kind:
     | "request_hint"
     | "reveal_answer"
+    | "begin_grading"
     | "submit_answer"
+    | "record_repair"
+    | "request_audio_replay"
     | "pause"
     | "resume"
+    | "next_item"
+    | "previous_item"
+    | "complete_session"
     | "end_session";
   payload?: Record<string, unknown>;
 }
@@ -353,5 +399,28 @@ export async function getLearningWeeklyReport(
   const date = end || new Date().toISOString();
   return api<LearningWeeklyReport>(
     `/learning/v2/reports/weekly?to=${encodeURIComponent(date)}`
+  );
+}
+
+export async function getDictationSettings(
+  childId: number,
+  subject: "chinese" | "english"
+): Promise<DictationSettings> {
+  return api<DictationSettings>(
+    `/parent/children/${encodeURIComponent(String(childId))}/dictation-settings/${encodeURIComponent(subject)}`
+  );
+}
+
+export async function updateDictationSettings(
+  childId: number,
+  subject: "chinese" | "english",
+  autoWaitSeconds: number
+): Promise<DictationSettings> {
+  return api<DictationSettings>(
+    `/parent/children/${encodeURIComponent(String(childId))}/dictation-settings/${encodeURIComponent(subject)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ autoWaitSeconds })
+    }
   );
 }

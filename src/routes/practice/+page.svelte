@@ -4,6 +4,12 @@
   import { authState } from "../../lib/auth.svelte";
   import type { ApiError } from "../../lib/api";
   import {
+    autoWaitDescription,
+    autoWaitNextAction,
+    dictationNavigation,
+    dictationProgress
+  } from "../../lib/dictation-flow";
+  import {
     clearLearningSessionId,
     createLearningEventId,
     createLearningSession,
@@ -35,14 +41,14 @@
       kind: "dictation" as const,
       subject: "english" as const,
       title: "英语单词听写",
-      description: "先听标准发音，再拼写；错词会安排纠正和重测。",
+      description: "先听标准发音并自评；错词本场末尾重做一次，次日再听写。",
       tone: "english"
     },
     {
       kind: "dictation" as const,
       subject: "chinese" as const,
       title: "语文词语听写",
-      description: "听音写词，支持纸笔自评，也支持词语键入练习。",
+      description: "听音写词并由孩子自评；错词本场末尾统一订正一次。",
       tone: "chinese"
     }
   ];
@@ -60,11 +66,23 @@
   let audioElement: HTMLAudioElement | null = null;
   let audioObjectUrl = "";
   let audioId = "";
+  let completedAudioId = $state("");
+  let autoWaitRemaining = $state<number | null>(null);
+  let autoWaitDeadline = 0;
+  let autoWaitTimer: number | null = null;
+  let pointerStartX: number | null = null;
   let requestSequence = 0;
 
   let task = $derived(view?.task || null);
   let presentation = $derived(task?.presentation || null);
   let isDictation = $derived(selection?.kind === "dictation");
+  let dictationFlow = $derived(view?.dictationFlow ?? null);
+  let dictationProgressState = $derived(
+    dictationFlow ? dictationProgress(dictationFlow) : null
+  );
+  let dictationNav = $derived(
+    dictationFlow ? dictationNavigation(dictationFlow) : null
+  );
   let isPaused = $derived(view?.session.status === "paused");
   let isFinished = $derived(
     Boolean(view && (view.completed || view.session.status === "completed" || view.session.status === "ended" || !view.task))
@@ -123,6 +141,19 @@
     );
   }
 
+  function clearAutoWaitTimer() {
+    if (autoWaitTimer !== null && typeof window !== "undefined") {
+      window.clearInterval(autoWaitTimer);
+    }
+    autoWaitTimer = null;
+    autoWaitDeadline = 0;
+  }
+
+  function cancelAutoWait() {
+    clearAutoWaitTimer();
+    autoWaitRemaining = null;
+  }
+
   function releaseAudio() {
     audioElement?.pause();
     audioElement = null;
@@ -134,12 +165,78 @@
     }
   }
 
+  async function advanceAfterAutoWait(action: "next_item" | "begin_grading") {
+    if (
+      !selection ||
+      !view ||
+      busy ||
+      view.session.status !== "active" ||
+      view.dictationFlow?.phase !== "dictation"
+    ) {
+      return;
+    }
+    clearAutoWaitTimer();
+    autoWaitRemaining = null;
+    const input: LearningEventInput = {
+      eventId: createLearningEventId(`auto_${action}`),
+      kind: action,
+      payload: { source: "web_auto_wait" }
+    };
+    const next = await runEvent(input, selection);
+    if (
+      action === "next_item" &&
+      next?.session.status === "active" &&
+      next.dictationFlow?.phase === "dictation" &&
+      next.task?.presentation.audioId
+    ) {
+      // 第一词由用户点击启动后，浏览器已获得本次页面的播放许可；
+      // 自动等待触发的下一词继续自动播放，形成完整的自动听写链路。
+      void playCurrentAudio();
+    }
+  }
+
+  function beginAutoWait(seconds: number) {
+    clearAutoWaitTimer();
+    autoWaitRemaining = Math.max(0, Math.round(seconds));
+    if (autoWaitRemaining <= 0) {
+      const flow = view?.dictationFlow;
+      const action = flow ? autoWaitNextAction(flow) : null;
+      if (action) void advanceAfterAutoWait(action);
+      return;
+    }
+    autoWaitDeadline = Date.now() + autoWaitRemaining * 1000;
+    autoWaitTimer = window.setInterval(() => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((autoWaitDeadline - Date.now()) / 1000)
+      );
+      autoWaitRemaining = remaining;
+      if (remaining > 0) return;
+      clearAutoWaitTimer();
+      const flow = view?.dictationFlow;
+      const action = flow ? autoWaitNextAction(flow) : null;
+      if (action) void advanceAfterAutoWait(action);
+    }, 250);
+  }
+
   function applyView(
     next: LearningSessionView,
     selectionValue: Selection,
     { keepFeedback = false }: { keepFeedback?: boolean } = {}
   ) {
-    if (audioId !== (next.task?.presentation.audioId || "")) releaseAudio();
+    const previousTaskId = view?.task?.id || "";
+    const nextAudioId = next.task?.presentation.audioId || "";
+    clearAutoWaitTimer();
+    autoWaitRemaining = null;
+    audioElement?.pause();
+    audioPlaying = false;
+    if (audioId !== nextAudioId) releaseAudio();
+    if (
+      previousTaskId !== (next.task?.id || "") ||
+      completedAudioId !== nextAudioId
+    ) {
+      completedAudioId = "";
+    }
     view = next;
     answerInput = "";
     pendingEvent = null;
@@ -151,10 +248,29 @@
     } else {
       saveLearningSessionId(storageKey(selectionValue), next.session.id);
     }
+    const remainingWait = next.dictationFlow?.autoWaitRemainingSeconds;
+    if (
+      next.session.status === "paused" &&
+      remainingWait !== null &&
+      remainingWait !== undefined
+    ) {
+      autoWaitRemaining = remainingWait;
+    }
+    if (
+      next.session.status === "active" &&
+      next.dictationFlow?.phase === "dictation" &&
+      remainingWait !== null &&
+      remainingWait !== undefined &&
+      nextAudioId
+    ) {
+      completedAudioId = nextAudioId;
+      beginAutoWait(remainingWait);
+    }
   }
 
   async function openSelection(selectionValue: Selection, resume = true) {
     const sequence = ++requestSequence;
+    cancelAutoWait();
     releaseAudio();
     selection = selectionValue;
     view = null;
@@ -210,6 +326,7 @@
 
   function returnToChooser() {
     requestSequence += 1;
+    cancelAutoWait();
     releaseAudio();
     selection = null;
     view = null;
@@ -225,6 +342,8 @@
   async function playCurrentAudio() {
     const currentAudioId = presentation?.audioId;
     if (!currentAudioId || audioLoading) return;
+    cancelAutoWait();
+    completedAudioId = "";
     errorMessage = "";
     audioLoading = true;
     try {
@@ -237,8 +356,25 @@
         audioElement = new Audio(audioObjectUrl);
         audioElement.addEventListener("ended", () => {
           audioPlaying = false;
+          if (audioId !== currentAudioId) return;
+          completedAudioId = currentAudioId;
+          const activeFlow = view?.dictationFlow;
+          if (
+            view?.session.status === "active" &&
+            activeFlow?.phase === "dictation" &&
+            view.task?.presentation.audioId === currentAudioId
+          ) {
+            beginAutoWait(activeFlow.autoWaitSeconds);
+          }
+        });
+        audioElement.addEventListener("error", () => {
+          audioPlaying = false;
+          if (audioId === currentAudioId) {
+            errorMessage = "音频没有播放成功，请再点一次重听。";
+          }
         });
       }
+      audioElement.pause();
       audioElement.currentTime = 0;
       audioPlaying = true;
       await audioElement.play().catch(() => {
@@ -254,17 +390,22 @@
     }
   }
 
-  async function runEvent(input: LearningEventInput, selectionValue: Selection) {
+  async function runEvent(
+    input: LearningEventInput,
+    selectionValue: Selection
+  ): Promise<LearningSessionView | null> {
     busy = true;
     errorMessage = "";
     try {
       const next = await sendLearningEvent(view!.session.id, input);
       applyView(next, selectionValue);
       if (next.result?.feedback) feedbackMessage = next.result.feedback;
+      return next;
     } catch (error) {
       const apiError = error as ApiError;
       errorMessage = apiError.message || "提交没有完成，请重试。";
       if (!apiError.status || apiError.status >= 500) pendingEvent = input;
+      return null;
     } finally {
       busy = false;
     }
@@ -285,19 +426,91 @@
 
   function submitTypedAnswer(event: SubmitEvent) {
     event.preventDefault();
-    if (!canSubmitTyped || !can("submit_answer")) return;
+    if (isDictation || !canSubmitTyped || !can("submit_answer")) return;
     emit("submit_answer", {
       answerMode: "typed",
       answer: answerInput.trim()
     });
   }
 
-  function submitPaperResult(result: "correct" | "incorrect") {
-    if (!can("submit_answer") || !task?.answerRevealed) return;
-    emit("submit_answer", {
+  function submitSelfReport(
+    result: "correct" | "incorrect",
+    kind: "submit_answer" | "record_repair" = "submit_answer"
+  ) {
+    if (!isDictation || !can(kind) || !task?.answerRevealed) return;
+    emit(kind, {
       answerMode: "paper_self_check",
       result
     });
+  }
+
+  function navigateDictation(
+    direction: "previous_item" | "next_item"
+  ) {
+    if (!view || !selection || busy || !dictationFlow || !dictationNav) return;
+    if (!can(direction)) return;
+    if (direction === "previous_item" && !dictationNav.previous) return;
+    if (direction === "next_item" && !dictationNav.next) return;
+    cancelAutoWait();
+    audioElement?.pause();
+    audioPlaying = false;
+    emit(direction, { source: "web_navigation" });
+  }
+
+  function pauseSession() {
+    if (!view || !selection || busy) return;
+    audioElement?.pause();
+    audioPlaying = false;
+    if (
+      isDictation &&
+      dictationFlow?.phase === "dictation" &&
+      autoWaitRemaining !== null
+    ) {
+      const remaining = Math.max(0, autoWaitRemaining);
+      clearAutoWaitTimer();
+      autoWaitRemaining = remaining;
+      emit("pause", { autoWaitRemainingSeconds: remaining });
+      return;
+    }
+    cancelAutoWait();
+    emit("pause");
+  }
+
+  function resumeSession() {
+    if (!view || !selection || busy) return;
+    emit("resume");
+  }
+
+  function handlePracticeKeydown(event: KeyboardEvent) {
+    if (!isDictation || busy || !view?.task) return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target?.closest("input, textarea, select, button, a, [contenteditable]")
+    ) {
+      return;
+    }
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      navigateDictation("previous_item");
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      navigateDictation("next_item");
+    }
+  }
+
+  function handleTaskPointerDown(event: PointerEvent) {
+    if (!isDictation || busy) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button, input, a, textarea, select")) return;
+    pointerStartX = event.clientX;
+  }
+
+  function handleTaskPointerUp(event: PointerEvent) {
+    if (pointerStartX === null || !isDictation) return;
+    const delta = event.clientX - pointerStartX;
+    pointerStartX = null;
+    if (Math.abs(delta) < 56) return;
+    navigateDictation(delta < 0 ? "next_item" : "previous_item");
   }
 
   function retryPending() {
@@ -327,9 +540,12 @@
 
   onDestroy(() => {
     requestSequence += 1;
+    cancelAutoWait();
     releaseAudio();
   });
 </script>
+
+<svelte:window onkeydown={handlePracticeKeydown} />
 
 <svelte:head>
   <title>{selectionTitle(selection)} · 小步学习</title>
@@ -399,9 +615,22 @@
       <span class="complete-mark" aria-hidden="true">✓</span>
       <h2>这一组完成了</h2>
       {#if feedbackMessage}<p>{feedbackMessage}</p>{/if}
-      <p>
-        已完成 {view.progress.completed} / {view.progress.total} 项。下一次复习会自动安排。
-      </p>
+      {#if view.dictationResult}
+        <p>
+          自评正确 {view.dictationResult.summary.correctCount} 项 · 自评错误
+          {view.dictationResult.summary.incorrectCount} 项 · 已重做错词
+          {view.dictationResult.summary.repairedCount} / {view.dictationResult.summary.retryCount} 项。
+        </p>
+        <p>
+          次日再次听写：{formatReviewDate(
+            view.dictationResult.summary.nextReviewAt
+          )}。
+        </p>
+      {:else}
+        <p>
+          已完成 {view.progress.completed} / {view.progress.total} 项。下一次复习会自动安排。
+        </p>
+      {/if}
       {#if view.mathFlow?.reviewPlan}
         <p>
           下次复习：{view.mathFlow.reviewPlan.knowledgePoint} ·
@@ -420,9 +649,14 @@
   {:else if view && isPaused}
     <div class="state-card" role="status">
       <h2>学习已暂停</h2>
-      <p>进度已经保留。准备好后再接着完成当前这一项。</p>
+      <p>
+        进度已经保留。准备好后再接着完成当前这一项。
+        {#if autoWaitRemaining !== null}
+          自动播放已冻结在 {autoWaitRemaining} 秒，继续后会从剩余时间恢复。
+        {/if}
+      </p>
       <div class="state-actions">
-        <button class="primary-action" type="button" onclick={() => emit("resume")} disabled={busy}>
+        <button class="primary-action" type="button" onclick={resumeSession} disabled={busy}>
           继续学习
         </button>
         <button class="ghost-button" type="button" onclick={endCurrentSession} disabled={busy}>
@@ -433,12 +667,40 @@
   {:else if view && task && presentation}
     <div class="session-topline">
       <div class="progress-copy">
-        <strong>{view.progress.completed + 1} / {Math.max(view.progress.total, 1)}</strong>
-        <span>{taskLabel(task.phase || task.taskKind)}</span>
+        {#if isDictation && dictationFlow && dictationProgressState}
+          <strong>
+            第 {dictationFlow.currentIndex + 1} / {Math.max(
+              dictationFlow.currentTotal,
+              1
+            )} 项
+          </strong>
+          <span>{dictationProgressState.label}</span>
+        {:else}
+          <strong>{view.progress.completed + 1} / {Math.max(view.progress.total, 1)}</strong>
+          <span>{taskLabel(task.phase || task.taskKind)}</span>
+        {/if}
       </div>
       <div class="progress-track" aria-hidden="true">
         <i
-          style={`width:${Math.min(100, Math.round((view.progress.completed / Math.max(view.progress.total, 1)) * 100))}%`}
+          style={`width:${
+            isDictation && dictationProgressState
+              ? Math.min(
+                  100,
+                  Math.round(
+                    (dictationProgressState.completed /
+                      Math.max(dictationProgressState.total, 1)) *
+                      100
+                  )
+                )
+              : Math.min(
+                  100,
+                  Math.round(
+                    (view.progress.completed /
+                      Math.max(view.progress.total, 1)) *
+                      100
+                  )
+                )
+          }%`}
         ></i>
       </div>
     </div>
@@ -486,22 +748,55 @@
       </div>
     {/if}
 
-    <article class="task-card">
+    <article
+      class="task-card"
+      onpointerdown={handleTaskPointerDown}
+      onpointerup={handleTaskPointerUp}
+    >
       {#if isDictation}
         <div class="dictation-stage">
           <p class="task-kicker">
-            {selection.subject === "english" ? "听音拼写" : "听音写词"}
+            {dictationFlow?.phase === "retry"
+              ? "错词重做 · 本场仅一次"
+              : dictationFlow?.phase === "grading"
+                ? "第一遍核对批改"
+                : selection.subject === "english"
+                  ? "听音拼写"
+                  : "听音写词"}
           </p>
           <h2>
-            {task.answerRevealed
-              ? "核对刚才写的答案"
-              : selection.subject === "english"
-                ? "听一听，再把这个英语单词写出来"
-                : "听一听，再把听到的词语写出来"}
+            {dictationFlow?.phase === "retry"
+              ? "重听并订正这个错词"
+              : dictationFlow?.phase === "grading"
+                ? "核对刚才写的答案"
+                : selection.subject === "english"
+                  ? "听一听，再把这个英语单词写出来"
+                  : "听一听，再把听到的词语写出来"}
           </h2>
-          {#if !task.answerRevealed}
+          {#if dictationFlow?.phase === "dictation"}
             <p class="task-note">
-              可以先写在纸上，再核对；也可以选择键入练习。键入和纸笔的证据记录方式不同，系统不会混淆。
+              先在纸上书写，播放完后会按家长设置的等待时间自动前进；写完也可以提前核对答案。
+            </p>
+            <div class="auto-wait-note">
+              <strong>
+                {#if autoWaitRemaining !== null}
+                  {autoWaitRemaining} 秒后
+                  {dictationFlow.isLast ? "进入核对批改" : "自动播放下一词"}
+                {:else if audioPlaying}
+                  正在播放标准发音
+                {:else}
+                  {autoWaitDescription(dictationFlow.autoWaitSeconds)}
+                {/if}
+              </strong>
+              <span>暂停会冻结倒计时；手动切换会取消本轮倒计时。</span>
+            </div>
+          {:else if dictationFlow?.phase === "grading"}
+            <p class="task-note">
+              先对照参考答案自评。点击“正确”或“错误”会立即保存并自动进入下一词；需要修改时可点“上一个”返回。
+            </p>
+          {:else if dictationFlow?.phase === "retry"}
+            <p class="task-note">
+              这是本场末尾统一重做。听一遍并订正后，再自评一次；每个错词只重做一次，之后都会安排次日再次听写。
             </p>
           {/if}
 
@@ -512,7 +807,13 @@
             disabled={audioLoading || !presentation.audioId}
           >
             <span class="audio-icon" aria-hidden="true">{audioPlaying ? "◉" : "▶"}</span>
-            {audioLoading ? "正在准备发音…" : audioPlaying ? "正在播放，可再点重听" : task.answerRevealed ? "再听一遍" : "播放发音 / 重听"}
+            {audioLoading
+              ? "正在准备发音…"
+              : audioPlaying
+                ? "正在播放，可再点重听"
+                : dictationFlow?.phase === "dictation"
+                  ? "播放标准发音"
+                  : "重听当前词"}
           </button>
 
           {#if presentation.hint}
@@ -520,6 +821,39 @@
               <strong>本次提示</strong>
               <p>{presentation.hint}</p>
             </div>
+          {/if}
+
+          {#if dictationFlow && dictationNav}
+            <nav class="dictation-navigation" aria-label="听写词条导航">
+              <button
+                class="ghost-button"
+                type="button"
+                onclick={() => navigateDictation("previous_item")}
+                disabled={busy || !dictationNav.previous || !can("previous_item")}
+                aria-label={
+                  dictationNav.previous ? "上一个词条" : "当前是第一个词条"
+                }
+              >
+                上一个
+              </button>
+              <span class="dictation-position">
+                {dictationFlow.currentIndex + 1} / {Math.max(
+                  dictationFlow.currentTotal,
+                  1
+                )}
+              </span>
+              <button
+                class="ghost-button"
+                type="button"
+                onclick={() => navigateDictation("next_item")}
+                disabled={busy || !dictationNav.next || !can("next_item")}
+                aria-label={
+                  dictationNav.next ? "下一个词条" : "当前是最后一个词条"
+                }
+              >
+                下一个
+              </button>
+            </nav>
           {/if}
         </div>
 
@@ -537,35 +871,54 @@
             {/if}
           </section>
 
-          {#if can("submit_answer")}
+          {#if dictationFlow?.phase === "retry"}
+            {#if can("record_repair")}
+              <div class="paper-check-actions">
+                <button
+                  class="primary-action"
+                  type="button"
+                  onclick={() => submitSelfReport("correct", "record_repair")}
+                  disabled={busy}
+                >
+                  订正后写对了
+                </button>
+                <button
+                  class="secondary-action"
+                  type="button"
+                  onclick={() => submitSelfReport("incorrect", "record_repair")}
+                  disabled={busy}
+                >
+                  订正后还需练习
+                </button>
+              </div>
+              <p class="evidence-note">
+                无论本次自评结果如何，这个词都会安排次日再次听写。
+              </p>
+            {/if}
+          {:else if dictationFlow?.phase === "grading" && can("submit_answer")}
             <div class="paper-check-actions">
-              <button class="primary-action" type="button" onclick={() => submitPaperResult("correct")} disabled={busy}>
-                纸上写对了
+              <button
+                class="primary-action"
+                type="button"
+                onclick={() => submitSelfReport("correct", "submit_answer")}
+                disabled={busy}
+              >
+                自评正确
               </button>
-              <button class="secondary-action" type="button" onclick={() => submitPaperResult("incorrect")} disabled={busy}>
-                需要再练一次
+              <button
+                class="secondary-action"
+                type="button"
+                onclick={() => submitSelfReport("incorrect", "submit_answer")}
+                disabled={busy}
+              >
+                自评错误
               </button>
             </div>
-            <p class="evidence-note">纸笔结果是核对后的自评，会用于安排复习；它不会被当成高置信独立掌握。</p>
+            <p class="evidence-note">
+              自评正确或错误都会以孩子的判断为准，并直接保存；该词会安排次日再次听写。
+            </p>
           {/if}
         {:else}
-          <form class="typed-form" onsubmit={submitTypedAnswer}>
-            <label>
-              <span>{selection.subject === "english" ? "键入你听到的单词" : "键入你听到的词语"}</span>
-              <input
-                name="answer"
-                autocomplete="off"
-                autocapitalize="none"
-                spellcheck={false}
-                bind:value={answerInput}
-                placeholder={selection.subject === "english" ? "在这里拼写…" : "在这里写出词语…"}
-                disabled={busy}
-              />
-            </label>
-            <button class="primary-action" type="submit" disabled={!canSubmitTyped || !can("submit_answer")}>
-              {busy ? "正在核对…" : "提交这次听写"}
-            </button>
-          </form>
           <div class="alternate-modes">
             {#if can("request_hint")}
               <button class="text-action" type="button" onclick={() => emit("request_hint")} disabled={busy}>
@@ -644,7 +997,7 @@
 
     <footer class="session-controls">
       {#if can("pause")}
-        <button class="ghost-button" type="button" onclick={() => emit("pause")} disabled={busy}>
+        <button class="ghost-button" type="button" onclick={pauseSession} disabled={busy}>
           暂停一下
         </button>
       {/if}
@@ -844,7 +1197,8 @@
   .primary-action,
   .secondary-action,
   .ghost-button,
-  .audio-button {
+  .audio-button,
+  .dictation-navigation button {
     min-height: 46px;
     padding: 0 18px;
     border-radius: var(--radius-pill);
@@ -876,7 +1230,7 @@
   }
 
   button:disabled {
-    cursor: wait;
+    cursor: not-allowed;
     opacity: 0.58;
   }
 
@@ -951,6 +1305,43 @@
   .math-stage {
     display: grid;
     gap: 14px;
+  }
+
+  .auto-wait-note {
+    display: grid;
+    gap: 3px;
+    padding: 11px 14px;
+    border-radius: var(--radius-md);
+    color: var(--english-ink);
+    background: var(--english-pale);
+    font-size: 0.86rem;
+  }
+
+  .auto-wait-note span {
+    color: var(--ink-soft);
+    font-size: 0.76rem;
+  }
+
+  .dictation-navigation {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+  }
+
+  .dictation-navigation button:first-child {
+    justify-self: start;
+  }
+
+  .dictation-navigation button:last-child {
+    justify-self: end;
+  }
+
+  .dictation-position {
+    color: var(--ink-soft);
+    font-family: var(--latin);
+    font-size: 0.82rem;
+    font-weight: 700;
   }
 
   .task-card h2 {
