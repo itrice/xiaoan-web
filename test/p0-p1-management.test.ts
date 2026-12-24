@@ -8,14 +8,18 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (relative: string) =>
   fs.readFileSync(path.join(root, relative), "utf8");
 
-test("学生首页和数学页都把诊断闭环作为主入口", () => {
+test("学生端数学入口形成可返回的完整导航", () => {
   const home = read("src/routes/+page.svelte");
   const math = read("src/routes/math/+page.svelte");
   const practice = read("src/routes/practice/+page.svelte");
 
   assert.match(home, /name: "数学基础"/);
-  assert.match(home, /href: "\/practice\?kind=math&subject=math"/);
+  assert.match(home, /href: "\/math"/);
   assert.match(math, /href="\/practice\?kind=math&subject=math"/);
+  assert.match(math, /class="math-action review" href="\/math\/review"/);
+  assert.match(math, /href="\/math\/library"/);
+  assert.match(math, /home\.tasks\.math\.due === 0/);
+  assert.match(practice, /href="\/math">← 数学中心/);
   for (const phase of [
     "diagnostic",
     "repair",

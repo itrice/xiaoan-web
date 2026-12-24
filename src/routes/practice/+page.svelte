@@ -345,11 +345,16 @@
       <p class="eyebrow">今天的 10–15 分钟</p>
       <h1 id="learning-title">{selectionTitle(selection)}</h1>
     </div>
-    {#if selection && view}
-      <button class="ghost-button" type="button" onclick={returnToChooser} disabled={busy}>
-        换一项学习
-      </button>
-    {/if}
+    <div class="heading-actions">
+      {#if selection?.subject === "math"}
+        <a class="ghost-button" href="/math">← 数学中心</a>
+      {/if}
+      {#if selection && view}
+        <button class="ghost-button" type="button" onclick={returnToChooser} disabled={busy}>
+          换一项学习
+        </button>
+      {/if}
+    </div>
   </header>
 
   {#if !selection}
@@ -678,6 +683,25 @@
     align-items: flex-end;
     justify-content: space-between;
     gap: 16px;
+  }
+
+  .heading-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .heading-actions .ghost-button {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 16px;
+    border-radius: var(--radius-pill);
+    font: inherit;
+    font-weight: 700;
+    text-decoration: none;
   }
 
   .eyebrow,
@@ -1184,7 +1208,11 @@
       flex-direction: column;
     }
 
-    .learning-heading .ghost-button {
+    .heading-actions {
+      justify-content: flex-start;
+    }
+
+    .heading-actions .ghost-button {
       min-height: 40px;
     }
 
