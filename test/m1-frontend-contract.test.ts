@@ -64,6 +64,30 @@ test("学习会话按孩子、领域和学科隔离恢复键", () => {
   );
 });
 
+test("数学练习通过任务快照附件安全加载题面图片", () => {
+  const learningSource = readFileSync(
+    "src/lib/learning-api.ts",
+    "utf8"
+  );
+  const practiceSource = readFileSync(
+    "src/routes/practice/+page.svelte",
+    "utf8"
+  );
+  assert.match(learningSource, /export interface LearningTaskAsset/);
+  assert.match(
+    learningSource,
+    /\/learning\/v2\/sessions\/\$\{encodeURIComponent\(sessionId\)\}/
+  );
+  assert.match(learningSource, /\/tasks\/\$\{encodeURIComponent\(taskId\)\}/);
+  assert.match(learningSource, /\/assets\/\$\{encodeURIComponent\(assetRef\)\}/);
+  assert.match(practiceSource, /fetchLearningTaskAsset/);
+  assert.match(practiceSource, /URL\.createObjectURL\(blob\)/);
+  assert.match(practiceSource, /URL\.revokeObjectURL/);
+  assert.match(practiceSource, /taskContentReady/);
+  assert.match(practiceSource, /原题图片（OCR 保存的原题区域，或题目中的示意图）/);
+  assert.doesNotMatch(practiceSource, /\/api\/attachments|displayUrl|originalUrl/);
+});
+
 test("Service Worker 不拦截私有 API 和听写音频", () => {
   const worker = readFileSync("static/service-worker.js", "utf8");
   assert.match(worker, /isApiRequest[\s\S]*return;/);
