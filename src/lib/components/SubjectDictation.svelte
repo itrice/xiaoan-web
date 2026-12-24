@@ -675,10 +675,12 @@
         scope: "textbook",
         // 只有提交过听写或复习结果的词才算“已学”；
         // 仅导入词书、只出现在今日新词的字词不进入复习已学。
+        // 待复习只展示今天已到期的词，未来排期的词不进入当天队列。
         learned: "true",
         page: String(requestedPage),
         pageSize: String(pageSize)
       });
+      if (status === "active") params.set("due", "true");
       return api<ItemsResponse>(`/vocab/items?${params.toString()}`);
     };
     const [active, mastered] = await Promise.all([
@@ -1140,14 +1142,14 @@
         </div>
       {:else}
         <div class="panel-toolbar review-toolbar">
-          <div class="status-tabs" role="group" aria-label="掌握状态">
+          <div class="status-tabs" role="group" aria-label="复习状态">
             <button
               type="button"
               class:active={reviewStatus === "active"}
               aria-pressed={reviewStatus === "active"}
               onclick={() => switchReviewStatus("active")}
             >
-              未掌握 <span>{pagesByStatus.active.total}</span>
+              待复习 <span>{pagesByStatus.active.total}</span>
             </button>
             <button
               type="button"
@@ -1164,7 +1166,7 @@
             disabled={
               busy ||
               pagesByStatus[reviewStatus].total === 0 ||
-              (reviewStatus === "active" && plan.activeReviewCount === 0)
+              (reviewStatus === "active" && plan.dueReviewCount === 0)
             }
             onclick={() => startDictation("review")}
           >

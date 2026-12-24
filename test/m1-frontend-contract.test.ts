@@ -9,6 +9,7 @@ import {
   setFamilyToken,
   writeStoredFamilyToken
 } from "../src/lib/auth-storage.ts";
+import { DICTATION_COPY } from "../src/lib/dictation-subject.ts";
 
 function memoryStorage() {
   const values = new Map<string, string>();
@@ -85,4 +86,20 @@ test("家长听写计划同时提供按天数和按每日词数两种设置", ()
     assert.match(source, /dailyNewCount/);
     assert.match(source, /estimateTrainingPlan/);
   }
+});
+
+test("待复习入口只读取今日到期项，提交后刷新当天队列", () => {
+  const source = readFileSync(
+    "src/lib/components/SubjectDictation.svelte",
+    "utf8"
+  );
+  assert.match(
+    source,
+    /if \(status === "active"\) params\.set\("due", "true"\)/
+  );
+  assert.match(source, /待复习\s*<span>/);
+  assert.match(source, /plan\.dueReviewCount === 0/);
+  assert.match(source, /await loadPage\(\)/);
+  assert.equal(DICTATION_COPY.chinese.noReviewActive, "今天没有到期字词");
+  assert.equal(DICTATION_COPY.english.noReviewActive, "今天没有到期单词");
 });
