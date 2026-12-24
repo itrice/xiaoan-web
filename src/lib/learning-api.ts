@@ -14,10 +14,6 @@ export interface LearningPresentation {
   mode?: "listen_to_spell" | "listen_to_write";
   audioId?: string | null;
   audioExpiresAt?: string | null;
-  dictationCue?: {
-    type: "pinyin" | "meaning";
-    text: string;
-  };
   phonetic?: string;
   meaning?: string;
   example?: string;
