@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { protectedImage } from "../protected-image";
   import {
     resetAttachmentCrop,
     saveAttachmentCrop,
@@ -260,7 +261,7 @@
       >
         <img
           bind:this={cropImageEl}
-          src={attachment.originalUrl || attachment.url}
+          use:protectedImage={attachment.originalUrl || attachment.url}
           alt="待裁剪题目图片"
           onload={handleImageLoad}
         />

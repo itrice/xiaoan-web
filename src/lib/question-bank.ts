@@ -1,4 +1,4 @@
-import { api, apiBase, apiDetailed } from "./api";
+import { api, apiBase, apiBinary, apiDetailed } from "./api";
 import type { QuestionSubject } from "./question-tags";
 import type { AnswerType } from "./question-answer-types";
 import { normalizeScanCreation } from "./question-scan-response";
@@ -351,8 +351,8 @@ export async function uploadQuestionImage(
   file: File,
   kind: "question" | "part" | "answer" | "draft" = "question"
 ): Promise<QuestionAttachment> {
-  const response = await fetch(
-    `${apiBase}/attachments?kind=${encodeURIComponent(kind)}`,
+  const response = await apiBinary(
+    `/attachments?kind=${encodeURIComponent(kind)}`,
     {
       method: "POST",
       headers: {
@@ -385,7 +385,7 @@ export async function saveAttachmentCrop(
   blob: Blob,
   meta: CropMeta
 ): Promise<QuestionAttachment> {
-  const response = await fetch(`${apiBase}/attachments/${id}/crop`, {
+  const response = await apiBinary(`/attachments/${id}/crop`, {
     method: "POST",
     headers: {
       "Content-Type": "image/png",
