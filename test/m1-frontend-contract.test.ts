@@ -89,10 +89,7 @@ test("数学练习通过任务快照附件安全加载题面图片", () => {
   assert.match(practiceSource, /presentation\.parts\?\.length/);
   assert.match(practiceSource, /aria-label="题目小问"/);
   assert.match(practiceSource, /class="question-part-prompt"/);
-  assert.match(practiceSource, /完整原题图片（点击可放大查看）/);
-  assert.match(practiceSource, /openTaskImagePreview/);
-  assert.match(practiceSource, /task-image-preview/);
-  assert.match(practiceSource, /max-height: 88dvh/);
+  assert.match(practiceSource, /原题图片（OCR 保存的原题区域，或题目中的示意图）/);
   assert.doesNotMatch(practiceSource, /\/api\/attachments|displayUrl|originalUrl/);
 });
 
