@@ -6,6 +6,7 @@
   import {
     autoWaitDescription,
     autoWaitNextAction,
+    canCompleteDictation,
     dictationNavigation,
     dictationProgress
   } from "../../lib/dictation-flow";
@@ -82,6 +83,11 @@
   );
   let dictationNav = $derived(
     dictationFlow ? dictationNavigation(dictationFlow) : null
+  );
+  let dictationCanComplete = $derived(
+    dictationFlow && view
+      ? canCompleteDictation(dictationFlow, view.allowedActions)
+      : false
   );
   let isPaused = $derived(view?.session.status === "paused");
   let isFinished = $derived(
@@ -444,6 +450,23 @@
     });
   }
 
+  function beginDictationGrading() {
+    if (
+      !isDictation ||
+      !view ||
+      !selection ||
+      busy ||
+      dictationFlow?.phase !== "dictation" ||
+      !dictationCanComplete
+    ) {
+      return;
+    }
+    cancelAutoWait();
+    audioElement?.pause();
+    audioPlaying = false;
+    emit("begin_grading", { source: "web_manual_complete" });
+  }
+
   function navigateDictation(
     direction: "previous_item" | "next_item"
   ) {
@@ -775,7 +798,7 @@
           </h2>
           {#if dictationFlow?.phase === "dictation"}
             <p class="task-note">
-              先在纸上书写，播放完后会按家长设置的等待时间自动前进；写完也可以提前核对答案。
+              先完整听完并写下这一组词。到达最后一个词后点击“完成听写”，或等待倒计时结束，再统一核对答案和自评。
             </p>
             <div class="auto-wait-note">
               <strong>
@@ -816,6 +839,15 @@
                   : "重听当前词"}
           </button>
 
+          {#if dictationFlow?.phase === "dictation" && presentation.dictationCue}
+            <div class="hint-box dictation-cue" role="note">
+              <strong>
+                {presentation.dictationCue.type === "pinyin" ? "拼音" : "释义提示"}
+              </strong>
+              <p>{presentation.dictationCue.text}</p>
+            </div>
+          {/if}
+
           {#if presentation.hint}
             <div class="hint-box">
               <strong>本次提示</strong>
@@ -842,17 +874,28 @@
                   1
                 )}
               </span>
-              <button
-                class="ghost-button"
-                type="button"
-                onclick={() => navigateDictation("next_item")}
-                disabled={busy || !dictationNav.next || !can("next_item")}
-                aria-label={
-                  dictationNav.next ? "下一个词条" : "当前是最后一个词条"
-                }
-              >
-                下一个
-              </button>
+              {#if dictationFlow.phase === "dictation" && dictationFlow.isLast}
+                <button
+                  class="primary-action"
+                  type="button"
+                  onclick={beginDictationGrading}
+                  disabled={busy || !dictationCanComplete}
+                >
+                  完成听写
+                </button>
+              {:else}
+                <button
+                  class="ghost-button"
+                  type="button"
+                  onclick={() => navigateDictation("next_item")}
+                  disabled={busy || !dictationNav.next || !can("next_item")}
+                  aria-label={
+                    dictationNav.next ? "下一个词条" : "当前是最后一个词条"
+                  }
+                >
+                  下一个
+                </button>
+              {/if}
             </nav>
           {/if}
         </div>
@@ -919,18 +962,20 @@
             </p>
           {/if}
         {:else}
-          <div class="alternate-modes">
-            {#if can("request_hint")}
-              <button class="text-action" type="button" onclick={() => emit("request_hint")} disabled={busy}>
-                需要一点提示
-              </button>
-            {/if}
-            {#if can("reveal_answer")}
-              <button class="text-action" type="button" onclick={() => emit("reveal_answer")} disabled={busy}>
-                我写在纸上了，核对答案
-              </button>
-            {/if}
-          </div>
+          {#if !isDictation}
+            <div class="alternate-modes">
+              {#if can("request_hint")}
+                <button class="text-action" type="button" onclick={() => emit("request_hint")} disabled={busy}>
+                  需要一点提示
+                </button>
+              {/if}
+              {#if can("reveal_answer")}
+                <button class="text-action" type="button" onclick={() => emit("reveal_answer")} disabled={busy}>
+                  我写在纸上了，核对答案
+                </button>
+              {/if}
+            </div>
+          {/if}
         {/if}
       {:else}
         <div class="math-stage">
@@ -1390,6 +1435,20 @@
   .hint-box p {
     margin: 4px 0 0;
     color: var(--ink);
+  }
+
+  .dictation-cue {
+    background: var(--english-pale);
+  }
+
+  .dictation-cue strong {
+    color: var(--english-ink);
+  }
+
+  .dictation-cue p {
+    font-size: 1.18rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
   }
 
   .answer-panel {

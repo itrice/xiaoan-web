@@ -7,6 +7,7 @@ import {
   DICTATION_AUTO_WAIT_MIN_SECONDS,
   autoWaitDescription,
   autoWaitNextAction,
+  canCompleteDictation,
   dictationNavigation,
   dictationProgress,
   parseAutoWaitSeconds
@@ -95,6 +96,27 @@ test("自动等待只推进听写阶段，最后一项进入核对", () => {
   assert.equal(autoWaitNextAction(flow({ phase: "retry" })), null);
 });
 
+test("只有听写最后一项且后端允许时才可完成并进入核对", () => {
+  assert.equal(
+    canCompleteDictation(flow(), ["next_item", "begin_grading"]),
+    false
+  );
+  assert.equal(
+    canCompleteDictation(flow({ isLast: true }), ["next_item"]),
+    false
+  );
+  assert.equal(
+    canCompleteDictation(flow({ isLast: true }), ["begin_grading"]),
+    true
+  );
+  assert.equal(
+    canCompleteDictation(flow({ phase: "grading", isLast: true }), [
+      "begin_grading"
+    ]),
+    false
+  );
+});
+
 test("学生端学科入口统一跳转听写会话", () => {
   const english = readFileSync("src/routes/english/+page.svelte", "utf8");
   const chinese = readFileSync("src/routes/chinese/+page.svelte", "utf8");
@@ -107,6 +129,12 @@ test("练习页落实自评、自动前进、错词重做和真实禁用", () =>
   assert.equal(practice.includes("submitPaperResult"), false);
   assert.equal(practice.includes("高置信"), false);
   assert.equal(practice.includes("speechSynthesis"), false);
+  assert.equal(practice.includes("提前核对答案"), false);
+  assert.match(practice, /presentation\.dictationCue/);
+  assert.match(practice, /presentation\.dictationCue\.type === "pinyin" \? "拼音"/);
+  assert.match(practice, /canCompleteDictation/);
+  assert.match(practice, /function beginDictationGrading/);
+  assert.match(practice, /完成听写/);
   assert.match(practice, /submitSelfReport\("correct"/);
   assert.match(practice, /submitSelfReport\("incorrect"/);
   assert.match(practice, /record_repair/);
@@ -125,6 +153,10 @@ test("练习页落实自评、自动前进、错词重做和真实禁用", () =>
   assert.match(
     practice,
     /disabled=\{busy \|\| !dictationNav\.next \|\| !can\("next_item"\)\}/
+  );
+  assert.match(
+    practice,
+    /!isDictation[\s\S]*?can\("request_hint"\)[\s\S]*?can\("reveal_answer"\)/
   );
 });
 
