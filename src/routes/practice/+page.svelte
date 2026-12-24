@@ -69,6 +69,7 @@
   let taskImages = $state<LoadedTaskAsset[]>([]);
   let taskImagesLoading = $state(false);
   let taskImagesError = $state("");
+  let taskImagePreview = $state<LoadedTaskAsset | null>(null);
   let taskImageRequest = 0;
   let taskImageAbort: AbortController | null = null;
 
@@ -159,10 +160,15 @@
     taskImageAbort = null;
     taskImagesLoading = false;
     taskImagesError = "";
+    taskImagePreview = null;
     for (const image of taskImages) {
       URL.revokeObjectURL(image.objectUrl);
     }
     taskImages = [];
+  }
+
+  function openTaskImagePreview(image: LoadedTaskAsset) {
+    taskImagePreview = image;
   }
 
   async function loadTaskImages(nextTask = task) {
@@ -699,7 +705,7 @@
               aria-busy={taskImagesLoading}
             >
               <p class="question-image-caption">
-                原题图片（OCR 保存的原题区域，或题目中的示意图）
+                完整原题图片（点击可放大查看）
               </p>
               {#if taskImagesLoading}
                 <div class="question-image-state" role="status">
@@ -721,10 +727,17 @@
               {:else}
                 {#each taskImages as image, index (image.assetRef)}
                   <figure>
-                    <img
-                      use:protectedImage={image.objectUrl}
-                      alt={image.altText || `题目图片 ${index + 1}`}
-                    />
+                    <button
+                      type="button"
+                      class="question-image-button"
+                      aria-label={`查看完整原题图片 ${index + 1}`}
+                      onclick={() => openTaskImagePreview(image)}
+                    >
+                      <img
+                        use:protectedImage={image.objectUrl}
+                        alt={image.altText || `完整原题图片 ${index + 1}`}
+                      />
+                    </button>
                   </figure>
                 {/each}
               {/if}
@@ -807,6 +820,37 @@
     </div>
   {/if}
 </section>
+
+{#if taskImagePreview}
+  <div
+    class="task-image-preview-backdrop"
+    role="presentation"
+    onclick={() => (taskImagePreview = null)}
+  >
+    <div
+      class="task-image-preview"
+      role="dialog"
+      aria-modal="true"
+      aria-label={taskImagePreview.altText || "完整原题图片"}
+      tabindex="-1"
+      onclick={(event) => event.stopPropagation()}
+      onkeydown={(event) => {
+        if (event.key === "Escape") taskImagePreview = null;
+      }}
+    >
+      <button
+        type="button"
+        class="task-image-preview-close"
+        aria-label="关闭完整原题图片"
+        onclick={() => (taskImagePreview = null)}
+      >×</button>
+      <img
+        use:protectedImage={taskImagePreview.objectUrl}
+        alt={taskImagePreview.altText || "完整原题图片"}
+      />
+    </div>
+  </div>
+{/if}
 
 <style>
   .learning-page {
@@ -1186,11 +1230,70 @@
     background: #fff;
   }
 
-  .question-images img {
+  .question-image-button {
     display: block;
     width: 100%;
-    max-height: 68dvh;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: zoom-in;
+  }
+
+  .question-images img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto;
     object-fit: contain;
+  }
+
+  .task-image-preview-backdrop {
+    position: fixed;
+    z-index: 120;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 18px;
+    background: rgba(24, 31, 28, 0.78);
+  }
+
+  .task-image-preview {
+    position: relative;
+    display: grid;
+    max-width: 96vw;
+    max-height: 94dvh;
+    padding: 14px;
+    border-radius: var(--radius-lg);
+    background: #fff;
+    box-shadow: var(--shadow-lg);
+  }
+
+  .task-image-preview img {
+    display: block;
+    width: auto;
+    max-width: 92vw;
+    height: auto;
+    max-height: 88dvh;
+    object-fit: contain;
+  }
+
+  .task-image-preview-close {
+    position: absolute;
+    z-index: 1;
+    top: 8px;
+    right: 8px;
+    display: grid;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    place-items: center;
+    background: var(--card);
+    color: var(--ink);
+    font-size: 1.5rem;
+    cursor: pointer;
   }
 
   .question-image-state {
