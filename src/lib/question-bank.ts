@@ -2,6 +2,10 @@ import { api, apiBase, apiBinary, apiDetailed } from "./api";
 import type { QuestionSubject } from "./question-tags";
 import type { AnswerType } from "./question-answer-types";
 import { normalizeScanCreation } from "./question-scan-response";
+import type {
+  QuestionAssetRole,
+  QuestionImageKind
+} from "./question-image-assets";
 import {
   type CalculationLayout,
   type QuestionGroupType,
@@ -26,6 +30,14 @@ export {
   type QuestionType
 } from "./question-types";
 export { ANSWER_TYPES, answerTypeLabel, type AnswerType } from "./question-answer-types";
+export {
+  isQuestionCalculationImage,
+  isQuestionContentImage,
+  questionCalculationImages,
+  questionContentImages,
+  type QuestionAssetRole,
+  type QuestionImageKind
+} from "./question-image-assets";
 
 export const QUESTION_SUBJECTS: Array<{
   value: QuestionSubject;
@@ -46,7 +58,8 @@ export const QUESTION_STATUS_LABELS: Record<string, string> = {
 
 export interface QuestionAttachment {
   id: number;
-  kind: "question" | "part" | "draft" | "answer";
+  kind: QuestionImageKind;
+  assetRole?: QuestionAssetRole;
   mimeType: string;
   byteSize: number;
   width: number;
@@ -112,6 +125,7 @@ export interface QuestionRecord {
   revision: number;
   parts?: QuestionPart[];
   attachments?: QuestionAttachment[];
+  ocrEvidence?: QuestionAttachment[];
   tags?: string[];
   categories?: string[];
   correctAnswer?: string;

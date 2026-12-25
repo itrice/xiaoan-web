@@ -4,6 +4,10 @@
   import QuestionTagEditor from "../../../lib/components/QuestionTagEditor.svelte";
   import { protectedImage } from "../../../lib/protected-image";
   import {
+    type QuestionAssetRole,
+    questionContentImages
+  } from "../../../lib/question-bank";
+  import {
     listQuestionTags,
     type TagSummary
   } from "../../../lib/question-tags";
@@ -12,6 +16,8 @@
 
   interface Attachment {
     id: number;
+    kind?: "question" | "part" | "draft" | "answer";
+    assetRole?: QuestionAssetRole;
     mimeType: string;
     displayUrl: string;
   }
@@ -59,6 +65,10 @@
   let tagLoading = $state(false);
   let tagError = $state("");
   let editingTags = $state(false);
+
+  function questionImages(question: Question) {
+    return questionContentImages(question.attachments);
+  }
 
   function filterQuestions(items: Question[]) {
     const needle = query.trim().toLowerCase();
@@ -452,9 +462,9 @@
               {/each}
             </div>
           {/if}
-          {#if selected.attachments?.length}
+          {#if questionImages(selected).length}
             <div class="attachment-list">
-              {#each selected.attachments as attachment}
+              {#each questionImages(selected) as attachment}
                 <img
                   use:protectedImage={attachment.displayUrl}
                   alt="题目附件"
