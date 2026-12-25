@@ -163,6 +163,25 @@ test("家长听写计划同时提供按天数和按每日词数两种设置", ()
   }
 });
 
+test("英语自动等待时间放在听写设置中并按当前孩子保存", () => {
+  const english = readFileSync(
+    "src/routes/parent/english/+page.svelte",
+    "utf8"
+  );
+  const dictation = readFileSync(
+    "src/lib/components/SubjectDictation.svelte",
+    "utf8"
+  );
+  assert.match(english, /英语自动等待时间/);
+  assert.match(english, /仅对当前孩子生效/);
+  assert.match(english, /englishAutoWaitSeconds/);
+  assert.match(english, /ENGLISH_AUTO_WAIT_MIN_SECONDS/);
+  assert.match(english, /保存等待时间/);
+  assert.match(dictation, /refreshEnglishAutoWaitSeconds/);
+  assert.match(dictation, /dictationAutoWaitSeconds/);
+  assert.doesNotMatch(dictation, /dictationPauseSeconds\(text\)/);
+});
+
 test("待复习入口只读取今日到期项，提交后刷新当天队列", () => {
   const source = readFileSync(
     "src/lib/components/SubjectDictation.svelte",
