@@ -2,6 +2,10 @@
   import { onMount, tick } from "svelte";
   import { api } from "../api";
   import { dictationPauseSeconds } from "../dictation-playback";
+  import {
+    createPausableAudio,
+    createPausableWait
+  } from "../dictation-pause";
   import { runDoubleRead } from "../dictation-cycle";
   import {
     hasUnheardDictationItems,
@@ -42,6 +46,13 @@
     ok: boolean;
     cancelled?: boolean;
     message?: string;
+  };
+  type ActivePlayback = {
+    readonly kind: "audio" | "wait";
+    readonly paused: boolean;
+    pause(): void;
+    resume(): void;
+    cancel(): void;
   };
 
   interface VocabSettings {
@@ -154,10 +165,7 @@
   let cancelUnfinishedSubmitButton = $state<HTMLButtonElement | null>(null);
   let requestId = 0;
   let speechToken = 0;
-  let playbackCleanup: (() => void) | null = null;
-  let waitTimer: number | null = null;
-  let waitResolve: ((completed: boolean) => void) | null = null;
-  let countdownDeadline = 0;
+  let activePlayback: ActivePlayback | null = null;
   const preloadedAudio = new Map<string, HTMLAudioElement>();
   const MAX_PRELOADED_AUDIO = 4;
 
@@ -276,37 +284,13 @@
       // Some browsers do not allow seeking before metadata is ready.
     }
 
-    return new Promise((resolve) => {
-      let settled = false;
-      const startTimer = window.setTimeout(() => finish(false), 4000);
-
-      const stopAudio = () => {
-        audio.pause();
-        try {
-          audio.currentTime = 0;
-        } catch {
-          // Ignore reset failures for media that failed before metadata loaded.
-        }
-      };
-      const finish = (ok: boolean, cancelled = false) => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(startTimer);
-        if (!ok) stopAudio();
-        audio.onplaying = null;
-        audio.onended = null;
-        audio.onerror = null;
-        if (playbackCleanup === cleanup) playbackCleanup = null;
-        resolve({ ok, cancelled });
-      };
-      const cleanup = () => finish(false, true);
-      playbackCleanup = cleanup;
-
-      audio.onplaying = () => window.clearTimeout(startTimer);
-      audio.onended = () => finish(true);
-      audio.onerror = () => finish(false);
-      audio.play().catch(() => finish(false));
-    });
+    const playback = createPausableAudio(audio);
+    activePlayback = playback;
+    try {
+      return await playback.promise;
+    } finally {
+      if (activePlayback === playback) activePlayback = null;
+    }
   }
 
   async function playDictationSpeech(
@@ -361,20 +345,9 @@
 
   function cancelPlayback(): void {
     speechToken += 1;
-    if (playbackCleanup) {
-      const cleanup = playbackCleanup;
-      playbackCleanup = null;
-      cleanup();
-    }
-    if (waitTimer) {
-      window.clearInterval(waitTimer);
-      waitTimer = null;
-    }
-    if (waitResolve) {
-      const resolve = waitResolve;
-      waitResolve = null;
-      resolve(false);
-    }
+    const playback = activePlayback;
+    activePlayback = null;
+    playback?.cancel();
     countdownSeconds = null;
     readStage = "idle";
   }
@@ -423,27 +396,21 @@
     preloadedAudio.clear();
   }
 
-  function waitForDictationInterval(milliseconds: number): Promise<boolean> {
-    countdownDeadline = Date.now() + milliseconds;
-    countdownSeconds = Math.ceil(milliseconds / 1000);
-    return new Promise((resolve) => {
-      const finish = (completed: boolean) => {
-        if (!waitResolve) return;
-        waitResolve = null;
-        if (waitTimer) {
-          window.clearInterval(waitTimer);
-          waitTimer = null;
-        }
-        countdownSeconds = null;
-        resolve(completed);
-      };
-      waitResolve = finish;
-      waitTimer = window.setInterval(() => {
-        const remaining = Math.max(0, countdownDeadline - Date.now());
-        countdownSeconds = Math.ceil(remaining / 1000);
-        if (remaining <= 0) finish(true);
-      }, 250);
+  async function waitForDictationInterval(
+    milliseconds: number
+  ): Promise<boolean> {
+    const playback = createPausableWait(milliseconds, {
+      onTick: (remainingMs) => {
+        countdownSeconds =
+          remainingMs > 0 ? Math.ceil(remainingMs / 1000) : null;
+      }
     });
+    activePlayback = playback;
+    try {
+      return await playback.promise;
+    } finally {
+      if (activePlayback === playback) activePlayback = null;
+    }
   }
 
   function reportPlaybackFailure(message: string): void {
@@ -594,19 +561,30 @@
     ) {
       return;
     }
-    cancelPlayback();
+    if (activePlayback) {
+      activePlayback.pause();
+    } else {
+      // Audio may still be loading before playback starts. Invalidate that
+      // preparation so nothing starts playing while paused.
+      cancelPlayback();
+    }
     autoPaused = true;
     playbackState = "paused";
-    countdownSeconds = null;
     playbackNotice = "";
   }
 
   async function resumeAutoPlayback(): Promise<void> {
     if (playbackMode !== "auto" || !autoPaused || flowCompleted) return;
     autoPaused = false;
-    playbackState = "idle";
     playbackNotice = "";
+    if (activePlayback?.paused) {
+      playbackState =
+        activePlayback.kind === "audio" ? "speaking" : "waiting";
+      activePlayback.resume();
+      return;
+    }
     cancelPlayback();
+    playbackState = "idle";
     await runAutoPlayback();
   }
 
