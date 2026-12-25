@@ -10,6 +10,7 @@
   import {
     hasUnheardDictationItems,
     markDictationHeard,
+    nextGradingIndexAfterMark,
     prepareDictationReviews,
     selectHeardDictationItems
   } from "../dictation-progress";
@@ -168,6 +169,8 @@
   let activePlayback: ActivePlayback | null = null;
   const preloadedAudio = new Map<string, HTMLAudioElement>();
   const MAX_PRELOADED_AUDIO = 4;
+  const GRADING_ADVANCE_GUARD_MS = 250;
+  let gradingAdvanceLockedUntil = 0;
 
   let todayWords = $derived(plan?.todayNewWords || []);
   let todayPageCount = $derived(
@@ -621,6 +624,7 @@
     playbackNotice = "";
     phase = "grading";
     gradingIndex = 0;
+    gradingAdvanceLockedUntil = 0;
     void preloadUpcomingAudio(heardItems, 0);
   }
 
@@ -822,12 +826,21 @@
     }
   }
 
-  function markCurrent(correct: boolean | null) {
+  function markCurrentAndAdvance(correct: boolean) {
     if (phase !== "grading") return;
     const current = currentGrading;
     if (!current) return;
+    const now = Date.now();
+    if (now < gradingAdvanceLockedUntil) return;
     current.correct = correct;
-    if (correct !== null) actionMessage = "";
+    actionMessage = "";
+    const nextIndex = nextGradingIndexAfterMark(
+      gradingIndex,
+      activeGradingItems.length
+    );
+    if (nextIndex === null) return;
+    gradingAdvanceLockedUntil = now + GRADING_ADVANCE_GUARD_MS;
+    void moveDictation(1);
   }
 
   async function moveDictation(direction: -1 | 1): Promise<void> {
@@ -1367,8 +1380,7 @@
             class="mark-correct"
             class:active={currentGrading.correct === true}
             aria-pressed={currentGrading.correct === true}
-            onclick={() =>
-              markCurrent(currentGrading.correct === true ? null : true)}
+            onclick={() => markCurrentAndAdvance(true)}
           >
             正确
           </button>
@@ -1377,8 +1389,7 @@
             class="mark-incorrect"
             class:active={currentGrading.correct === false}
             aria-pressed={currentGrading.correct === false}
-            onclick={() =>
-              markCurrent(currentGrading.correct === false ? null : false)}
+            onclick={() => markCurrentAndAdvance(false)}
           >
             错误
           </button>
