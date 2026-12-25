@@ -57,3 +57,18 @@ export function hasUnheardDictationItems(
     )
   ).size < total;
 }
+
+export function nextGradingIndexAfterMark(
+  currentIndex: number,
+  total: number
+): number | null {
+  if (
+    !Number.isInteger(currentIndex) ||
+    !Number.isInteger(total) ||
+    currentIndex < 0 ||
+    currentIndex >= total - 1
+  ) {
+    return null;
+  }
+  return currentIndex + 1;
+}
