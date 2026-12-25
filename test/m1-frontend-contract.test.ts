@@ -163,9 +163,13 @@ test("家长听写计划同时提供按天数和按每日词数两种设置", ()
   }
 });
 
-test("英语自动等待时间放在听写设置中并按当前孩子保存", () => {
+test("英语和语文自动等待时间独立设置并按当前孩子保存", () => {
   const english = readFileSync(
     "src/routes/parent/english/+page.svelte",
+    "utf8"
+  );
+  const chinese = readFileSync(
+    "src/routes/parent/chinese/+page.svelte",
     "utf8"
   );
   const dictation = readFileSync(
@@ -174,11 +178,20 @@ test("英语自动等待时间放在听写设置中并按当前孩子保存", ()
   );
   assert.match(english, /英语自动等待时间/);
   assert.match(english, /仅对当前孩子生效/);
+  assert.match(english, /不影响语文和其他孩子/);
   assert.match(english, /englishAutoWaitSeconds/);
-  assert.match(english, /ENGLISH_AUTO_WAIT_MIN_SECONDS/);
+  assert.match(english, /DICTATION_AUTO_WAIT_MIN_SECONDS/);
   assert.match(english, /保存等待时间/);
-  assert.match(dictation, /refreshEnglishAutoWaitSeconds/);
+  assert.match(chinese, /语文自动等待时间/);
+  assert.match(chinese, /仅对当前孩子生效/);
+  assert.match(chinese, /不影响英语和其他孩子/);
+  assert.match(chinese, /chineseAutoWaitSeconds/);
+  assert.match(chinese, /DICTATION_AUTO_WAIT_MIN_SECONDS/);
+  assert.match(chinese, /保存等待时间/);
+  assert.match(dictation, /refreshDictationAutoWaitSettings/);
   assert.match(dictation, /dictationAutoWaitSeconds/);
+  assert.match(dictation, /chineseAutoWaitSeconds/);
+  assert.match(dictation, /englishAutoWaitSeconds/);
   assert.doesNotMatch(dictation, /dictationPauseSeconds\(text\)/);
 });
 

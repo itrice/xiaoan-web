@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  DICTATION_AUTO_WAIT_DEFAULT_SECONDS,
+  DICTATION_AUTO_WAIT_MAX_SECONDS,
+  DICTATION_AUTO_WAIT_MIN_SECONDS,
   dictationAutoWaitSeconds,
-  dictationPauseSeconds,
-  ENGLISH_AUTO_WAIT_DEFAULT_SECONDS,
-  ENGLISH_AUTO_WAIT_MAX_SECONDS,
-  ENGLISH_AUTO_WAIT_MIN_SECONDS,
-  normalizeEnglishAutoWaitSeconds,
-  parseEnglishAutoWaitSeconds,
-  unicodeLength
+  normalizeDictationAutoWaitSeconds,
+  parseDictationAutoWaitSeconds
 } from "../src/lib/dictation-playback.ts";
 import {
   chineseAudioHash,
@@ -19,54 +17,53 @@ import {
   resetVocabAudioManifestCache
 } from "../src/lib/vocab-audio.ts";
 
-test("听写间隔按 Unicode 字符数计算", () => {
-  assert.equal(dictationPauseSeconds("山"), 5);
-  assert.equal(dictationPauseSeconds("月亮"), 7);
-  assert.equal(dictationPauseSeconds("小朋友"), 9);
-  assert.equal(dictationPauseSeconds("春暖花开"), 11);
-  assert.equal(unicodeLength("𠀀"), 1);
-  assert.equal(unicodeLength("𠀀月"), 2);
-});
-
-test("英语自动等待时间只接受 3 到 60 的整数秒", () => {
-  assert.equal(ENGLISH_AUTO_WAIT_MIN_SECONDS, 3);
-  assert.equal(ENGLISH_AUTO_WAIT_MAX_SECONDS, 60);
-  assert.equal(ENGLISH_AUTO_WAIT_DEFAULT_SECONDS, 10);
-  assert.equal(parseEnglishAutoWaitSeconds("3"), 3);
-  assert.equal(parseEnglishAutoWaitSeconds(10), 10);
-  assert.equal(parseEnglishAutoWaitSeconds("60"), 60);
+test("听写自动等待时间只接受 3 到 60 的整数秒", () => {
+  assert.equal(DICTATION_AUTO_WAIT_MIN_SECONDS, 3);
+  assert.equal(DICTATION_AUTO_WAIT_MAX_SECONDS, 60);
+  assert.equal(DICTATION_AUTO_WAIT_DEFAULT_SECONDS, 10);
+  assert.equal(parseDictationAutoWaitSeconds("3"), 3);
+  assert.equal(parseDictationAutoWaitSeconds(10), 10);
+  assert.equal(parseDictationAutoWaitSeconds("60"), 60);
   for (const invalid of ["", "0", "2", "61", "3.5", "-1", "abc"]) {
-    assert.equal(parseEnglishAutoWaitSeconds(invalid), null);
+    assert.equal(parseDictationAutoWaitSeconds(invalid), null);
   }
-  assert.equal(normalizeEnglishAutoWaitSeconds(undefined), 10);
-  assert.equal(normalizeEnglishAutoWaitSeconds("abc"), 10);
-  assert.equal(normalizeEnglishAutoWaitSeconds(25), 25);
+  assert.equal(normalizeDictationAutoWaitSeconds(undefined), 10);
+  assert.equal(normalizeDictationAutoWaitSeconds("abc"), 10);
+  assert.equal(normalizeDictationAutoWaitSeconds(25), 25);
 });
 
-test("英语使用当前孩子的固定等待，语文继续按词长计算", () => {
+test("英语和语文分别使用当前孩子自己的固定等待时间", () => {
   assert.equal(
     dictationAutoWaitSeconds({
       subject: "english",
-      text: "internationalization",
-      englishAutoWaitSeconds: 15
+      englishAutoWaitSeconds: 15,
+      chineseAutoWaitSeconds: 25
     }),
     15
   );
   assert.equal(
     dictationAutoWaitSeconds({
-      subject: "english",
-      text: "cat",
-      englishAutoWaitSeconds: undefined
+      subject: "chinese",
+      englishAutoWaitSeconds: 15,
+      chineseAutoWaitSeconds: 25
+    }),
+    25
+  );
+  assert.equal(
+    dictationAutoWaitSeconds({
+      subject: "chinese",
+      englishAutoWaitSeconds: 15,
+      chineseAutoWaitSeconds: undefined
     }),
     10
   );
   assert.equal(
     dictationAutoWaitSeconds({
-      subject: "chinese",
-      text: "月亮",
-      englishAutoWaitSeconds: 15
+      subject: "english",
+      englishAutoWaitSeconds: undefined,
+      chineseAutoWaitSeconds: 25
     }),
-    7
+    10
   );
 });
 

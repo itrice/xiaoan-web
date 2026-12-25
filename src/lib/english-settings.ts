@@ -19,6 +19,7 @@ export interface VocabularySettings {
   dailyLimit: number;
   englishMode: "zh_to_en" | "en_to_zh";
   englishAutoWaitSeconds?: number;
+  chineseAutoWaitSeconds?: number;
   textbooks: {
     chinese: number | null;
     english: number | null;

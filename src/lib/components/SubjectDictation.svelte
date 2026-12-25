@@ -3,7 +3,7 @@
   import { api } from "../api";
   import {
     dictationAutoWaitSeconds,
-    normalizeEnglishAutoWaitSeconds
+    normalizeDictationAutoWaitSeconds
   } from "../dictation-playback";
   import {
     createPausableAudio,
@@ -61,6 +61,7 @@
 
   interface VocabSettings {
     englishAutoWaitSeconds?: number;
+    chineseAutoWaitSeconds?: number;
     textbooks: Record<DictationSubject, number | null>;
   }
 
@@ -138,6 +139,7 @@
   let plan = $state<TrainingPlan | null>(null);
   let settings = $state<VocabSettings | null>(null);
   let englishAutoWaitSeconds = $state(10);
+  let chineseAutoWaitSeconds = $state(10);
   let pageSize = $state(10);
   let mode = $state<ViewMode>("new");
   let reviewStatus = $state<ReviewStatus>("active");
@@ -509,8 +511,8 @@
     }
     const pauseSeconds = dictationAutoWaitSeconds({
       subject,
-      text,
-      englishAutoWaitSeconds
+      englishAutoWaitSeconds,
+      chineseAutoWaitSeconds
     });
     playbackState = "waiting";
     const intervalCompleted = await waitForDictationInterval(
@@ -716,8 +718,11 @@
     itemsByStatus = { active: [], mastered: [] };
     try {
       settings = await api<VocabSettings>("/vocab/settings");
-      englishAutoWaitSeconds = normalizeEnglishAutoWaitSeconds(
+      englishAutoWaitSeconds = normalizeDictationAutoWaitSeconds(
         settings.englishAutoWaitSeconds
+      );
+      chineseAutoWaitSeconds = normalizeDictationAutoWaitSeconds(
+        settings.chineseAutoWaitSeconds
       );
       const textbookId = settings.textbooks[subject];
       if (!textbookId) {
@@ -809,7 +814,7 @@
         api<{ items: DictationItem[] }>(
           `/vocab/dictation?${params.toString()}`
         ),
-        refreshEnglishAutoWaitSeconds()
+        refreshDictationAutoWaitSettings()
       ]);
       if (!data.items.length) {
         actionMessage =
@@ -841,13 +846,15 @@
     }
   }
 
-  async function refreshEnglishAutoWaitSeconds(): Promise<void> {
-    if (subject !== "english") return;
+  async function refreshDictationAutoWaitSettings(): Promise<void> {
     try {
       const nextSettings = await api<VocabSettings>("/vocab/settings");
       settings = nextSettings;
-      englishAutoWaitSeconds = normalizeEnglishAutoWaitSeconds(
+      englishAutoWaitSeconds = normalizeDictationAutoWaitSeconds(
         nextSettings.englishAutoWaitSeconds
+      );
+      chineseAutoWaitSeconds = normalizeDictationAutoWaitSeconds(
+        nextSettings.chineseAutoWaitSeconds
       );
     } catch {
       // Keep the last valid value so a settings failure never blocks dictation.
