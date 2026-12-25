@@ -74,3 +74,10 @@ test("可核对集合少于批次总数时识别为仍有未开始朗读项", ()
   assert.equal(hasUnheardDictationItems(3, [0, 1, 2]), false);
   assert.equal(hasUnheardDictationItems(1, []), true);
 });
+
+test("单条复习未播放时核对集合为空，开始朗读后包含该词", () => {
+  const single = [{ itemId: 301, correct: null }];
+  assert.deepEqual(selectHeardDictationItems(single, []), []);
+  const heard = markDictationHeard([], 0, single.length);
+  assert.deepEqual(selectHeardDictationItems(single, heard), [single[0]]);
+});

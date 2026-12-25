@@ -178,3 +178,23 @@ test("待复习入口只读取今日到期项，提交后刷新当天队列", ()
   assert.equal(DICTATION_COPY.chinese.noReviewActive, "今天没有到期字词");
   assert.equal(DICTATION_COPY.english.noReviewActive, "今天没有到期单词");
 });
+
+test("未播放任何词时不能进入空核对页，单条复习也不出现空提交", () => {
+  const source = readFileSync(
+    "src/lib/components/SubjectDictation.svelte",
+    "utf8"
+  );
+  assert.match(
+    source,
+    /const heardItems = selectHeardDictationItems\(grading, heardIndexes\);\s*if \(!heardItems\.length\) \{[\s\S]*?playbackNotice = copy\.listenBeforeGrading;[\s\S]*?return;/
+  );
+  assert.match(source, /\{#if activeGradingItems\.length\}\s*<div class="dictation-submit">/);
+  assert.equal(
+    DICTATION_COPY.chinese.listenBeforeGrading,
+    "请先朗读至少一个字词，再进入核对。"
+  );
+  assert.equal(
+    DICTATION_COPY.english.listenBeforeGrading,
+    "请先朗读至少一个单词，再进入核对。"
+  );
+});

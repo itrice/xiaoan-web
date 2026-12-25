@@ -627,6 +627,12 @@
   function startGrading(): void {
     if (phase !== "dictation") return;
     const heardItems = selectHeardDictationItems(grading, heardIndexes);
+    if (!heardItems.length) {
+      cancelPlayback();
+      playbackState = "idle";
+      playbackNotice = copy.listenBeforeGrading;
+      return;
+    }
     cancelPlayback();
     playbackState = "idle";
     readStage = "idle";
@@ -1430,16 +1436,18 @@
             </button>
           </div>
         {/if}
-        <div class="dictation-submit">
-          <button
-            class="primary-button"
-            type="button"
-            disabled={busy}
-            onclick={submitDictation}
-          >
-            {busy ? "提交中…" : "提交听写结果"}
-          </button>
-        </div>
+        {#if activeGradingItems.length}
+          <div class="dictation-submit">
+            <button
+              class="primary-button"
+              type="button"
+              disabled={busy}
+              onclick={submitDictation}
+            >
+              {busy ? "提交中…" : "提交听写结果"}
+            </button>
+          </div>
+        {/if}
       {/if}
     </div>
     {#if showUnfinishedSubmitConfirm}
