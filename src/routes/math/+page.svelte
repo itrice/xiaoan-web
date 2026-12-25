@@ -85,13 +85,47 @@
     </section>
 
     <section class="action-card">
-      <a class="primary-button" href="/practice?kind=math&subject=math">
-        开始诊断与练习
-      </a>
-      {#if home.tasks.math.due > 0}
-        <a class="secondary-button" href="/math/review">错题复习</a>
-      {/if}
-      <a class="secondary-button" href="/math/library">题库</a>
+      <div class="action-list">
+        <a class="math-action primary" href="/practice?kind=math&subject=math">
+          <span class="action-copy">
+            <strong>开始诊断与练习</strong>
+            <small>按知识缺口完成今天的数学任务</small>
+          </span>
+          <span class="action-arrow" aria-hidden="true">→</span>
+        </a>
+
+        <div class="review-entry">
+          <a class="math-action review" href="/math/review">
+            <span class="action-copy">
+              <strong>
+                错题复习
+                <em class:empty={home.tasks.math.due === 0}>
+                  {home.tasks.math.due > 0 ? `${home.tasks.math.due} 道到期` : "今日暂无"}
+                </em>
+              </strong>
+              <small>
+                {home.tasks.math.due > 0
+                  ? "先完成到期错题，再结束今天的学习"
+                  : "入口会一直保留，下一次到期时会自动提示"}
+              </small>
+            </span>
+            <span class="action-arrow" aria-hidden="true">→</span>
+          </a>
+          {#if home.tasks.math.due === 0}
+            <p class="empty-review-note">
+              今天没有到期错题。已经答对的题会在下一次计划日期自动回来。
+            </p>
+          {/if}
+        </div>
+
+        <a class="math-action" href="/math/library">
+          <span class="action-copy">
+            <strong>数学题库</strong>
+            <small>查看孩子维护的错题和知识点</small>
+          </span>
+          <span class="action-arrow" aria-hidden="true">→</span>
+        </a>
+      </div>
     </section>
   {/if}
 </section>
@@ -161,12 +195,11 @@
 
   .action-card,
   .state-card {
-    display: flex;
+    display: grid;
     min-height: 160px;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    padding: 24px;
+    place-items: center;
+    gap: 10px;
+    padding: 20px;
     border: 1px solid var(--line);
     border-radius: var(--radius-lg);
     background: var(--card);
@@ -174,7 +207,114 @@
   }
 
   .state-card {
+    display: flex;
     flex-direction: column;
+  }
+
+  .action-list {
+    display: grid;
+    width: min(100%, 560px);
+    gap: 10px;
+  }
+
+  .review-entry {
+    display: grid;
+    gap: 7px;
+  }
+
+  .math-action {
+    display: flex;
+    min-height: 62px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 11px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    color: var(--ink);
+    background: var(--card);
+    text-decoration: none;
+    transition:
+      transform 160ms ease,
+      border-color 160ms ease,
+      box-shadow 160ms ease;
+  }
+
+  .math-action:hover {
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-sm);
+    transform: translateY(-1px);
+  }
+
+  .math-action.primary {
+    border-color: var(--primary);
+    color: var(--primary-ink);
+    background: var(--primary);
+  }
+
+  .math-action.review {
+    border-color: color-mix(in srgb, var(--math) 60%, var(--line));
+    background: color-mix(in srgb, var(--math-pale) 52%, var(--card));
+  }
+
+  .action-copy {
+    display: grid;
+    gap: 3px;
+  }
+
+  .action-copy strong {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.98rem;
+    line-height: 1.25;
+  }
+
+  .action-copy small {
+    color: var(--ink-soft);
+    font-size: 0.81rem;
+    line-height: 1.4;
+  }
+
+  .math-action.primary .action-copy small {
+    color: color-mix(in srgb, var(--primary-ink) 78%, transparent);
+  }
+
+  .action-copy em {
+    padding: 3px 8px;
+    border-radius: var(--radius-pill);
+    color: var(--math-ink);
+    background: var(--math-pale);
+    font-size: 0.72rem;
+    font-style: normal;
+    font-weight: 750;
+  }
+
+  .action-copy em.empty {
+    color: var(--ink-soft);
+    background: var(--card);
+  }
+
+  .action-arrow {
+    flex: 0 0 auto;
+    color: var(--math-ink);
+    font-size: 1.15rem;
+    line-height: 1;
+  }
+
+  .math-action.primary .action-arrow {
+    color: var(--primary-ink);
+  }
+
+  .empty-review-note {
+    margin: 0;
+    padding: 8px 11px;
+    border-radius: var(--radius-sm);
+    color: var(--ink-soft);
+    background: var(--paper-deep);
+    font-size: 0.78rem;
+    line-height: 1.45;
   }
 
   .state-card p {
@@ -204,12 +344,12 @@
     }
 
     .action-card {
-      flex-direction: column;
+      padding: 14px;
     }
 
-    .action-card :global(.primary-button),
-    .action-card :global(.secondary-button) {
-      width: 100%;
+    .math-action {
+      min-height: 58px;
+      padding: 10px 13px;
     }
   }
 </style>

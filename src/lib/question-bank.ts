@@ -1,4 +1,4 @@
-import { api, apiBase, apiDetailed } from "./api";
+import { api, apiBase, apiBinary, apiDetailed } from "./api";
 import type { QuestionSubject } from "./question-tags";
 import type { AnswerType } from "./question-answer-types";
 import { normalizeScanCreation } from "./question-scan-response";
@@ -77,6 +77,7 @@ export interface QuestionPart {
   acceptedAnswers?: string[];
   answerType?: AnswerType;
   comparisonRule?: string;
+  calculationLayout?: CalculationLayout | null;
   knowledgePoint?: string;
   suggestedAnswer?: string;
 }
@@ -169,6 +170,7 @@ export interface QuestionPartInput {
   studentAnswer: string;
   acceptedAnswers: string[];
   answerType: AnswerType;
+  calculationLayout?: CalculationLayout | null;
 }
 
 export interface UpdateMistakePayload {
@@ -351,8 +353,8 @@ export async function uploadQuestionImage(
   file: File,
   kind: "question" | "part" | "answer" | "draft" = "question"
 ): Promise<QuestionAttachment> {
-  const response = await fetch(
-    `${apiBase}/attachments?kind=${encodeURIComponent(kind)}`,
+  const response = await apiBinary(
+    `/attachments?kind=${encodeURIComponent(kind)}`,
     {
       method: "POST",
       headers: {
@@ -385,7 +387,7 @@ export async function saveAttachmentCrop(
   blob: Blob,
   meta: CropMeta
 ): Promise<QuestionAttachment> {
-  const response = await fetch(`${apiBase}/attachments/${id}/crop`, {
+  const response = await apiBinary(`/attachments/${id}/crop`, {
     method: "POST",
     headers: {
       "Content-Type": "image/png",
@@ -471,6 +473,7 @@ export interface ScanPart {
   studentAnswer: string;
   suggestedAnswer: string;
   answerType: AnswerType;
+  calculationLayout?: CalculationLayout | null;
   confidence: number | null;
   pendingReasons: string[];
   answerSource: "system_suggested" | "user_confirmed";
@@ -954,6 +957,7 @@ export interface CreateManualCandidateInput {
     studentAnswer: string;
     suggestedAnswer: string;
     answerType: AnswerType;
+    calculationLayout?: CalculationLayout | null;
   }>;
   region?: ScanRegion;
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import QuestionCropDialog from "./QuestionCropDialog.svelte";
+  import { protectedImage } from "../protected-image";
   import {
     deleteAttachment,
     uploadQuestionImage,
@@ -125,7 +126,10 @@
           aria-label={`裁剪第 ${index + 1} 张图片`}
           disabled={disabled}
         >
-          <img src={displayUrl(attachment)} alt={`题目图片 ${index + 1}`} />
+          <img
+            use:protectedImage={displayUrl(attachment)}
+            alt={`题目图片 ${index + 1}`}
+          />
           {#if attachment.hasCrop}<span class="crop-badge">已裁剪</span>{/if}
         </button>
         <figcaption>

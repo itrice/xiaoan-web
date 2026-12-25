@@ -1,11 +1,27 @@
 import { api, apiBinary } from "./api";
+import type { CalculationLayout } from "./question-types";
 
 export type LearningKind = "math" | "dictation";
 export type LearningSubject = "math" | "chinese" | "english";
 
+export interface LearningTaskAsset {
+  assetRef: string;
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+  altText: string;
+}
+
+export interface LearningMathPart {
+  partNo: number;
+  label: string;
+  prompt: string;
+  calculationLayout?: CalculationLayout | null;
+}
+
 export interface LearningPresentation {
   subject?: LearningSubject;
   question?: string;
+  parts?: LearningMathPart[];
+  assets?: LearningTaskAsset[];
   knowledgePoint?: string;
   hint?: string;
   answer?: string;
@@ -338,6 +354,21 @@ export async function fetchLearningAudio(
 ): Promise<Blob> {
   const response = await apiBinary(
     `/learning/v2/audio/${encodeURIComponent(audioId)}?format=${format}`,
+    { signal }
+  );
+  return response.blob();
+}
+
+export async function fetchLearningTaskAsset(
+  sessionId: string,
+  taskId: string,
+  assetRef: string,
+  signal?: AbortSignal
+): Promise<Blob> {
+  const response = await apiBinary(
+    `/learning/v2/sessions/${encodeURIComponent(sessionId)}` +
+      `/tasks/${encodeURIComponent(taskId)}` +
+      `/assets/${encodeURIComponent(assetRef)}`,
     { signal }
   );
   return response.blob();

@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { goto } from "$app/navigation";
   import { api } from "../../../lib/api";
+  import { protectedImage } from "../../../lib/protected-image";
 
   interface Attachment {
     id: number;
@@ -331,7 +332,10 @@
         {#if question.attachments?.length}
           <div class="attachment-list">
             {#each question.attachments as attachment}
-              <img src={attachment.displayUrl} alt="题目附件" />
+              <img
+                use:protectedImage={attachment.displayUrl}
+                alt="题目附件"
+              />
             {/each}
           </div>
         {/if}

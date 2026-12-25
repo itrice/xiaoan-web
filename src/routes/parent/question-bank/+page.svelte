@@ -3,6 +3,7 @@
   import QuestionEditorDialog from "../../../lib/components/QuestionEditorDialog.svelte";
   import QuestionScanDialog from "../../../lib/components/QuestionScanDialog.svelte";
   import QuestionTagEditor from "../../../lib/components/QuestionTagEditor.svelte";
+  import { protectedImage } from "../../../lib/protected-image";
   import {
     QUESTION_GROUP_TYPE_LABELS,
     QUESTION_STATUS_LABELS,
@@ -1120,7 +1121,12 @@
                   <article>
                     <header>
                       <strong>{part.label || `问题 ${index + 1}`}</strong>
-                      <span>{answerTypeLabel(part.answerType)}</span>
+                      <span>
+                        {answerTypeLabel(part.answerType)}
+                        {#if part.calculationLayout}
+                          · {calculationLayoutLabel(part.calculationLayout)}
+                        {/if}
+                      </span>
                     </header>
                     {#if part.prompt}<p>{part.prompt}</p>{/if}
                     <div class="part-answer">
@@ -1151,7 +1157,10 @@
                       class="image-button"
                       onclick={() => openImagePreview(attachment, `题目图片 ${index + 1}`)}
                     >
-                      <img src={attachment.displayUrl || attachment.url} alt={`题目图片 ${index + 1}`} />
+                      <img
+                        use:protectedImage={attachment.displayUrl || attachment.url}
+                        alt={`题目图片 ${index + 1}`}
+                      />
                     </button>
                   </figure>
                 {/each}
@@ -1170,7 +1179,10 @@
                       class="image-button"
                       onclick={() => openImagePreview(attachment, `学生演算图片 ${index + 1}`)}
                     >
-                      <img src={attachment.displayUrl || attachment.url} alt={`学生演算图片 ${index + 1}`} />
+                      <img
+                        use:protectedImage={attachment.displayUrl || attachment.url}
+                        alt={`学生演算图片 ${index + 1}`}
+                      />
                     </button>
                   </figure>
                 {/each}
@@ -1271,7 +1283,7 @@
         aria-label="关闭图片预览"
         onclick={() => (imagePreview = null)}
       >×</button>
-      <img src={imagePreview.src} alt={imagePreview.alt} />
+      <img use:protectedImage={imagePreview.src} alt={imagePreview.alt} />
     </div>
   </div>
 {/if}

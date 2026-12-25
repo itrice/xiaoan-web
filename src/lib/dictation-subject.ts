@@ -18,6 +18,7 @@ export interface DictationSubjectCopy {
   currentAudioMissing: string;
   audioNotPrepared: string;
   audioManifestUnavailable: string;
+  listenBeforeGrading: string;
   settingsMissing: string;
   planInvalid: string;
   planError: string;
@@ -55,6 +56,7 @@ export const DICTATION_COPY: Record<
     currentAudioMissing: "当前字词缺少可朗读内容。",
     audioNotPrepared: "当前字词的独立语音尚未准备完成，请联系家长补充语音后再试。",
     audioManifestUnavailable: "预生成语音清单暂时不可用，请稍后重试。",
+    listenBeforeGrading: "请先朗读至少一个字词，再进入核对。",
     settingsMissing:
       "家长还没有选择语文教材。请前往家长设置完成选择。",
     planInvalid: "当前语文教材已失效，请家长重新选择。",
@@ -88,6 +90,7 @@ export const DICTATION_COPY: Record<
     currentAudioMissing: "当前单词缺少可朗读内容。",
     audioNotPrepared: "当前单词的独立语音尚未准备完成，请联系家长补充语音后再试。",
     audioManifestUnavailable: "预生成语音清单暂时不可用，请稍后重试。",
+    listenBeforeGrading: "请先朗读至少一个单词，再进入核对。",
     settingsMissing: "家长还没有选择英语词书。请前往家长设置完成选择。",
     planInvalid: "当前英语词书已失效，请家长重新选择。",
     planError: "英语训练计划暂时无法加载。",

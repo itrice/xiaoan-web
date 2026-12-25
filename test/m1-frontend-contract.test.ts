@@ -64,6 +64,81 @@ test("学习会话按孩子、领域和学科隔离恢复键", () => {
   );
 });
 
+test("数学练习通过任务快照附件安全加载题面图片", () => {
+  const learningSource = readFileSync(
+    "src/lib/learning-api.ts",
+    "utf8"
+  );
+  const practiceSource = readFileSync(
+    "src/routes/practice/+page.svelte",
+    "utf8"
+  );
+  assert.match(learningSource, /export interface LearningTaskAsset/);
+  assert.match(learningSource, /export interface LearningMathPart/);
+  assert.match(learningSource, /parts\?: LearningMathPart\[\]/);
+  assert.match(
+    learningSource,
+    /\/learning\/v2\/sessions\/\$\{encodeURIComponent\(sessionId\)\}/
+  );
+  assert.match(learningSource, /\/tasks\/\$\{encodeURIComponent\(taskId\)\}/);
+  assert.match(learningSource, /\/assets\/\$\{encodeURIComponent\(assetRef\)\}/);
+  assert.match(practiceSource, /fetchLearningTaskAsset/);
+  assert.match(practiceSource, /URL\.createObjectURL\(blob\)/);
+  assert.match(practiceSource, /URL\.revokeObjectURL/);
+  assert.match(practiceSource, /taskContentReady/);
+  assert.match(practiceSource, /presentation\.parts\?\.length/);
+  assert.match(practiceSource, /aria-label="题目小问"/);
+  assert.match(practiceSource, /class="question-part-prompt"/);
+  assert.match(practiceSource, /原题图片（OCR 保存的原题区域，或题目中的示意图）/);
+  assert.doesNotMatch(practiceSource, /\/api\/attachments|displayUrl|originalUrl/);
+});
+
+test("计算题编辑、扫描与练习统一保留小问级计算形式", () => {
+  const questionTypes = readFileSync(
+    "src/lib/question-bank.ts",
+    "utf8"
+  );
+  const learningApi = readFileSync(
+    "src/lib/learning-api.ts",
+    "utf8"
+  );
+  const editor = readFileSync(
+    "src/lib/components/QuestionEditorDialog.svelte",
+    "utf8"
+  );
+  const scan = readFileSync(
+    "src/lib/components/QuestionScanDialog.svelte",
+    "utf8"
+  );
+  const practice = readFileSync(
+    "src/routes/practice/+page.svelte",
+    "utf8"
+  );
+  const questionBank = readFileSync(
+    "src/routes/parent/question-bank/+page.svelte",
+    "utf8"
+  );
+
+  assert.match(
+    learningApi,
+    /export interface LearningMathPart[\s\S]*calculationLayout\?: CalculationLayout \| null/
+  );
+  assert.match(
+    questionTypes,
+    /export interface QuestionPartInput[\s\S]*calculationLayout\?: CalculationLayout \| null/
+  );
+  assert.match(questionTypes, /export interface ScanPart[\s\S]*calculationLayout\?/);
+  for (const source of [editor, scan]) {
+    assert.match(source, /小问计算形式/);
+    assert.match(source, /沿用整题设置/);
+    assert.match(source, /calculationLayout: normalizedCalculationLayout/);
+  }
+  assert.match(practice, /presentation\.parts\?\.length/);
+  assert.match(practice, /calculationLayoutLabel\(part\.calculationLayout\)/);
+  assert.match(practice, /class="question-layout-chip"/);
+  assert.match(questionBank, /part\.calculationLayout/);
+});
+
 test("Service Worker 不拦截私有 API 和听写音频", () => {
   const worker = readFileSync("static/service-worker.js", "utf8");
   assert.match(worker, /isApiRequest[\s\S]*return;/);
@@ -102,4 +177,24 @@ test("待复习入口只读取今日到期项，提交后刷新当天队列", ()
   assert.match(source, /await loadPage\(\)/);
   assert.equal(DICTATION_COPY.chinese.noReviewActive, "今天没有到期字词");
   assert.equal(DICTATION_COPY.english.noReviewActive, "今天没有到期单词");
+});
+
+test("未播放任何词时不能进入空核对页，单条复习也不出现空提交", () => {
+  const source = readFileSync(
+    "src/lib/components/SubjectDictation.svelte",
+    "utf8"
+  );
+  assert.match(
+    source,
+    /const heardItems = selectHeardDictationItems\(grading, heardIndexes\);\s*if \(!heardItems\.length\) \{[\s\S]*?playbackNotice = copy\.listenBeforeGrading;[\s\S]*?return;/
+  );
+  assert.match(source, /\{#if activeGradingItems\.length\}\s*<div class="dictation-submit">/);
+  assert.equal(
+    DICTATION_COPY.chinese.listenBeforeGrading,
+    "请先朗读至少一个字词，再进入核对。"
+  );
+  assert.equal(
+    DICTATION_COPY.english.listenBeforeGrading,
+    "请先朗读至少一个单词，再进入核对。"
+  );
 });

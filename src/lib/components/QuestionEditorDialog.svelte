@@ -126,7 +126,8 @@
       prompt: "",
       studentAnswer: "",
       acceptedAnswersText: "",
-      answerType: "auto"
+      answerType: "auto",
+      calculationLayout: null
     };
   }
 
@@ -149,7 +150,13 @@
 
   function changeQuestionType(next: QuestionType) {
     questionType = next;
-    if (!supportsCalculationLayout(next)) calculationLayout = null;
+    if (!supportsCalculationLayout(next)) {
+      calculationLayout = null;
+      parts = parts.map((part) => ({
+        ...part,
+        calculationLayout: null
+      }));
+    }
     clearFieldError("calculationLayout");
     if (next === "single_choice" || next === "multiple_choice") ensureOptions();
   }
@@ -198,7 +205,8 @@
         .map((value) => value.trim())
         .filter(Boolean)
         .join("\n"),
-      answerType: (part.answerType || "auto") as AnswerType
+      answerType: (part.answerType || "auto") as AnswerType,
+      calculationLayout: part.calculationLayout || null
     }));
     options = (data.options || []).map((option, index) => ({
       key: `edit-option-${option.id ?? index}-${index}`,
@@ -392,7 +400,11 @@
         .split(/\n|；|;/)
         .map((value) => value.trim())
         .filter(Boolean),
-      answerType: part.answerType
+      answerType: part.answerType,
+      calculationLayout: normalizedCalculationLayout(
+        questionType,
+        part.calculationLayout
+      )
     }));
   }
 
@@ -428,7 +440,11 @@
         .split(/\n|；|;/)
         .map((value) => value.trim())
         .filter(Boolean),
-      answerType: (part.answerType || "auto") as AnswerType
+      answerType: (part.answerType || "auto") as AnswerType,
+      calculationLayout: normalizedCalculationLayout(
+        (data.questionType || "general") as QuestionType,
+        part.calculationLayout
+      )
     }));
   }
 
@@ -713,7 +729,11 @@
 
         <label class="field" class:invalid={Boolean(fieldErrors.questionText)}>
           <span>
-            {isCalculation ? "算式" : questionType === "word_problem" ? "完整题干" : "题干"}
+            {isCalculation
+              ? "公共题干 / 题目指令"
+              : questionType === "word_problem"
+                ? "完整题干"
+                : "题干"}
             <b class="required-mark" aria-hidden="true">*</b>
           </span>
           <textarea
@@ -724,7 +744,9 @@
             oninput={() => clearQuestionGroupErrors()}
             rows="3"
             maxlength="3000"
-            placeholder={isCalculation ? "输入算式摘要" : "输入完整题目，长文本会自动换行"}
+            placeholder={isCalculation
+              ? "例如：1. 计算下面各题。具体算式填写在下方小问中"
+              : "输入完整题目，长文本会自动换行"}
           ></textarea>
           {#if fieldErrors.questionText}
             <small id="editor-question-error" class="field-error">{fieldErrors.questionText}</small>
@@ -799,7 +821,9 @@
               <p>
                 {questionType === "fill_blank"
                   ? "每个空位单独填写提示、学生答案和标准答案。"
-                  : "可添加多个问题，每行填写一个可接受的标准答案。"}
+                  : isCalculation
+                    ? "公共题干写题目要求；每个小问写一条算式，并可单独选择横式、竖式或脱式。空着沿用整题设置。"
+                    : "可添加多个问题，每行填写一个可接受的标准答案。"}
               </p>
             </div>
             <button
@@ -845,6 +869,24 @@
                       <input bind:value={part.studentAnswer} maxlength="1000" />
                     </label>
                   </div>
+                  {#if isCalculation}
+                    <label class="field">
+                      <span>小问计算形式</span>
+                      <select
+                        value={part.calculationLayout ?? ""}
+                        onchange={(event) => {
+                          part.calculationLayout =
+                            (event.currentTarget.value as CalculationLayout) ||
+                            null;
+                        }}
+                      >
+                        <option value="">沿用整题设置</option>
+                        {#each CALCULATION_LAYOUTS as layout}
+                          <option value={layout.value}>{layout.label}</option>
+                        {/each}
+                      </select>
+                    </label>
+                  {/if}
                   <label class="field">
                     <span>提示 / 问题题干</span>
                     <textarea bind:value={part.prompt} rows="2" maxlength="2000"></textarea>
