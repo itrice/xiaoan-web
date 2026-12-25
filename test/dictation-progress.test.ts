@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   markDictationHeard,
   hasUnheardDictationItems,
+  nextGradingIndexAfterMark,
   prepareDictationReviews,
   selectHeardDictationItems
 } from "../src/lib/dictation-progress.ts";
@@ -80,4 +81,12 @@ test("单条复习未播放时核对集合为空，开始朗读后包含该词",
   assert.deepEqual(selectHeardDictationItems(single, []), []);
   const heard = markDictationHeard([], 0, single.length);
   assert.deepEqual(selectHeardDictationItems(single, heard), [single[0]]);
+});
+
+test("核对标记后除最后一项外始终进入下一项", () => {
+  assert.equal(nextGradingIndexAfterMark(0, 3), 1);
+  assert.equal(nextGradingIndexAfterMark(1, 3), 2);
+  assert.equal(nextGradingIndexAfterMark(2, 3), null);
+  assert.equal(nextGradingIndexAfterMark(0, 1), null);
+  assert.equal(nextGradingIndexAfterMark(-1, 3), null);
 });

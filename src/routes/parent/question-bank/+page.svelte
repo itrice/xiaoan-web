@@ -19,6 +19,8 @@
     isChoiceQuestion,
     listQuestions,
     questionTypeLabel,
+    questionCalculationImages,
+    questionContentImages,
     removeQuestionGroupItem,
     subjectLabel,
     supportsCalculationLayout,
@@ -367,15 +369,11 @@
   }
 
   function questionImages(question: QuestionRecord) {
-    return (question.attachments || []).filter(
-      (attachment) => attachment.kind !== "answer"
-    );
+    return questionContentImages(question.attachments);
   }
 
   function calculationImages(question: QuestionRecord) {
-    return (question.attachments || []).filter(
-      (attachment) => attachment.kind === "answer"
-    );
+    return questionCalculationImages(question.attachments);
   }
 
   function openImagePreview(

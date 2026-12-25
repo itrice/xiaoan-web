@@ -89,7 +89,8 @@ test("数学练习通过任务快照附件安全加载题面图片", () => {
   assert.match(practiceSource, /presentation\.parts\?\.length/);
   assert.match(practiceSource, /aria-label="题目小问"/);
   assert.match(practiceSource, /class="question-part-prompt"/);
-  assert.match(practiceSource, /原题图片（OCR 保存的原题区域，或题目中的示意图）/);
+  assert.match(practiceSource, /题目图片（上传的题图或题目中的示意图）/);
+  assert.doesNotMatch(practiceSource, /OCR 保存的原题区域/);
   assert.doesNotMatch(practiceSource, /\/api\/attachments|displayUrl|originalUrl/);
 });
 
@@ -163,6 +164,38 @@ test("家长听写计划同时提供按天数和按每日词数两种设置", ()
   }
 });
 
+test("英语和语文自动等待时间独立设置并按当前孩子保存", () => {
+  const english = readFileSync(
+    "src/routes/parent/english/+page.svelte",
+    "utf8"
+  );
+  const chinese = readFileSync(
+    "src/routes/parent/chinese/+page.svelte",
+    "utf8"
+  );
+  const dictation = readFileSync(
+    "src/lib/components/SubjectDictation.svelte",
+    "utf8"
+  );
+  assert.match(english, /英语自动等待时间/);
+  assert.match(english, /仅对当前孩子生效/);
+  assert.match(english, /不影响语文和其他孩子/);
+  assert.match(english, /englishAutoWaitSeconds/);
+  assert.match(english, /DICTATION_AUTO_WAIT_MIN_SECONDS/);
+  assert.match(english, /保存等待时间/);
+  assert.match(chinese, /语文自动等待时间/);
+  assert.match(chinese, /仅对当前孩子生效/);
+  assert.match(chinese, /不影响英语和其他孩子/);
+  assert.match(chinese, /chineseAutoWaitSeconds/);
+  assert.match(chinese, /DICTATION_AUTO_WAIT_MIN_SECONDS/);
+  assert.match(chinese, /保存等待时间/);
+  assert.match(dictation, /refreshDictationAutoWaitSettings/);
+  assert.match(dictation, /dictationAutoWaitSeconds/);
+  assert.match(dictation, /chineseAutoWaitSeconds/);
+  assert.match(dictation, /englishAutoWaitSeconds/);
+  assert.doesNotMatch(dictation, /dictationPauseSeconds\(text\)/);
+});
+
 test("待复习入口只读取今日到期项，提交后刷新当天队列", () => {
   const source = readFileSync(
     "src/lib/components/SubjectDictation.svelte",
@@ -196,5 +229,22 @@ test("未播放任何词时不能进入空核对页，单条复习也不出现�
   assert.equal(
     DICTATION_COPY.english.listenBeforeGrading,
     "请先朗读至少一个单词，再进入核对。"
+  );
+});
+
+test("核对点击正确或错误后自动进入下一词，最后一项保留显式提交", () => {
+  const source = readFileSync(
+    "src/lib/components/SubjectDictation.svelte",
+    "utf8"
+  );
+  assert.match(
+    source,
+    /function markCurrentAndAdvance\(correct: boolean\)[\s\S]*?nextGradingIndexAfterMark\([\s\S]*?if \(nextIndex === null\) return;[\s\S]*?void moveDictation\(1\);/
+  );
+  assert.match(source, /onclick=\{\(\) => markCurrentAndAdvance\(true\)\}/);
+  assert.match(source, /onclick=\{\(\) => markCurrentAndAdvance\(false\)\}/);
+  assert.doesNotMatch(
+    source,
+    /markCurrent\(currentGrading\.correct === (true|false) \? null/
   );
 });

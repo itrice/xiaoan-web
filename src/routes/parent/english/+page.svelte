@@ -2,6 +2,13 @@
   import { onMount, tick } from "svelte";
   import { api } from "../../../lib/api";
   import {
+    DICTATION_AUTO_WAIT_DEFAULT_SECONDS,
+    DICTATION_AUTO_WAIT_MAX_SECONDS,
+    DICTATION_AUTO_WAIT_MIN_SECONDS,
+    normalizeDictationAutoWaitSeconds,
+    parseDictationAutoWaitSeconds
+  } from "../../../lib/dictation-playback";
+  import {
     canManageWordbook,
     estimateTrainingPlan,
     importStatusLabel,
@@ -83,6 +90,14 @@
     text: string;
   } | null>(null);
   let planRequest = 0;
+  let autoWaitSeconds = $state<string | number>(
+    DICTATION_AUTO_WAIT_DEFAULT_SECONDS
+  );
+  let savingAutoWait = $state(false);
+  let autoWaitFeedback = $state<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
 
   let selectedBook = $derived(
     books.find((book) => book.id === selectedBookId) ?? null
@@ -119,6 +134,12 @@
       plan
     })
   );
+  let savedAutoWaitSeconds = $derived(
+    settings?.englishAutoWaitSeconds ?? DICTATION_AUTO_WAIT_DEFAULT_SECONDS
+  );
+  let parsedAutoWaitSeconds = $derived(
+    parseDictationAutoWaitSeconds(autoWaitSeconds)
+  );
 
   function choosePlanBook(
     catalog: VocabularyBooksResponse,
@@ -141,7 +162,8 @@
 
   async function loadBooks(
     preferredBookId: number | null = selectedBookId,
-    preferredPlanBookId: number | null = planBookId
+    preferredPlanBookId: number | null = planBookId,
+    syncAutoWait = true
   ): Promise<void> {
     const request = ++pageRequest;
     const [catalog, nextSettings] = await Promise.all([
@@ -152,6 +174,11 @@
 
     books = catalog.textbooks;
     settings = nextSettings;
+    if (syncAutoWait) {
+      autoWaitSeconds = normalizeDictationAutoWaitSeconds(
+        nextSettings.englishAutoWaitSeconds
+      );
+    }
     currentTextbookId = catalog.currentTextbookId;
     isDefaultBook = catalog.isDefault;
     selectedBookId = choosePlanBook(catalog, nextSettings, preferredBookId);
@@ -161,6 +188,7 @@
   async function loadPage(): Promise<void> {
     loading = true;
     loadError = "";
+    autoWaitFeedback = null;
     try {
       await loadBooks(null, null);
       await loadPlan(planBookId);
@@ -659,7 +687,7 @@
     }
 
     try {
-      await loadBooks(selectedBookId, textbookId);
+      await loadBooks(selectedBookId, textbookId, false);
       await loadPlan(textbookId);
       if (planSaved && plan && !planError) {
         planFeedback = {
@@ -681,6 +709,57 @@
       };
     } finally {
       savingPlan = false;
+    }
+  }
+
+  async function saveAutoWait(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (savingAutoWait) return;
+    const seconds = parseDictationAutoWaitSeconds(autoWaitSeconds);
+    autoWaitFeedback = null;
+    if (seconds === null) {
+      autoWaitFeedback = {
+        kind: "error",
+        text: `等待时间需为 ${DICTATION_AUTO_WAIT_MIN_SECONDS}–${DICTATION_AUTO_WAIT_MAX_SECONDS} 的整数秒。`
+      };
+      return;
+    }
+    if (seconds === savedAutoWaitSeconds) {
+      autoWaitSeconds = seconds;
+      autoWaitFeedback = {
+        kind: "success",
+        text: `当前已是 ${seconds} 秒，无需重复保存。`
+      };
+      return;
+    }
+
+    savingAutoWait = true;
+    try {
+      const nextSettings = await api<VocabularySettings>(
+        "/vocab/settings",
+        {
+          method: "PUT",
+          body: JSON.stringify({ englishAutoWaitSeconds: seconds })
+        }
+      );
+      settings = nextSettings;
+      autoWaitSeconds = normalizeDictationAutoWaitSeconds(
+        nextSettings.englishAutoWaitSeconds
+      );
+      autoWaitFeedback = {
+        kind: "success",
+        text: "英语自动等待时间已保存，将从下一场英语听写开始生效。"
+      };
+    } catch (error) {
+      autoWaitFeedback = {
+        kind: "error",
+        text:
+          error instanceof Error
+            ? error.message
+            : "英语自动等待时间保存失败，请重试。"
+      };
+    } finally {
+      savingAutoWait = false;
     }
   }
 
@@ -1053,6 +1132,88 @@
               <h2 id="plan-title">听写计划</h2>
             </div>
           </header>
+
+          <section
+            class="auto-wait-setting"
+            aria-labelledby="english-auto-wait-title"
+          >
+            <div class="auto-wait-heading">
+              <div>
+                <span class="panel-kicker">自动播放节奏</span>
+                <h3 id="english-auto-wait-title">英语自动等待时间</h3>
+              </div>
+              <span class="auto-wait-current">
+                当前 {savedAutoWaitSeconds} 秒
+              </span>
+            </div>
+            <form
+              class="auto-wait-form"
+              onsubmit={saveAutoWait}
+              novalidate
+            >
+              <div class="auto-wait-controls">
+                <label class="field auto-wait-field">
+                  <span>每词结束后等待</span>
+                  <div class="auto-wait-input">
+                    <input
+                      type="number"
+                      min={DICTATION_AUTO_WAIT_MIN_SECONDS}
+                      max={DICTATION_AUTO_WAIT_MAX_SECONDS}
+                      step="1"
+                      inputmode="numeric"
+                      bind:value={autoWaitSeconds}
+                      aria-describedby="english-auto-wait-help"
+                      disabled={savingAutoWait}
+                    />
+                    <span>秒</span>
+                  </div>
+                </label>
+                <div class="auto-wait-presets" aria-label="常用等待时间">
+                  {#each [5, 10, 15] as seconds}
+                    <button
+                      type="button"
+                      class="secondary-button compact-button"
+                      class:is-selected={parsedAutoWaitSeconds === seconds}
+                      aria-pressed={parsedAutoWaitSeconds === seconds}
+                      onclick={() => {
+                        autoWaitSeconds = seconds;
+                        autoWaitFeedback = null;
+                      }}
+                      disabled={savingAutoWait}
+                    >
+                      {seconds} 秒
+                    </button>
+                  {/each}
+                </div>
+              </div>
+              <p class="field-help" id="english-auto-wait-help">
+                当前单词最后一轮朗读结束后，等待
+                {parsedAutoWaitSeconds ?? savedAutoWaitSeconds}
+                秒再自动播放下一词（最后一个词后进入核对）。范围
+                {DICTATION_AUTO_WAIT_MIN_SECONDS}–{DICTATION_AUTO_WAIT_MAX_SECONDS}
+                秒的整数，仅对当前孩子生效，不影响语文和其他孩子。
+              </p>
+              <div class="plan-actions">
+                <button
+                  class="primary-button compact-button"
+                  type="submit"
+                  disabled={savingAutoWait}
+                >
+                  {savingAutoWait ? "保存中…" : "保存等待时间"}
+                </button>
+              </div>
+            </form>
+            {#if autoWaitFeedback}
+              <p
+                class="feedback"
+                class:is-error={autoWaitFeedback.kind === "error"}
+                class:is-success={autoWaitFeedback.kind === "success"}
+                role={autoWaitFeedback.kind === "error" ? "alert" : "status"}
+              >
+                {autoWaitFeedback.text}
+              </p>
+            {/if}
+          </section>
 
           {#if books.length === 0}
             <div class="inline-state">
@@ -2033,6 +2194,83 @@
   .plan-form {
     display: grid;
     gap: 10px;
+  }
+
+  .auto-wait-setting {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 18px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-deep);
+  }
+
+  .auto-wait-heading {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .auto-wait-heading h3 {
+    margin: 2px 0 0;
+    font-size: 1rem;
+  }
+
+  .auto-wait-current {
+    flex: none;
+    padding: 4px 9px;
+    border-radius: var(--radius-pill);
+    color: var(--english-ink);
+    background: var(--english-pale);
+    font-size: 0.72rem;
+    font-weight: 800;
+  }
+
+  .auto-wait-form {
+    display: grid;
+    gap: 10px;
+  }
+
+  .auto-wait-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px;
+  }
+
+  .auto-wait-field {
+    width: min(180px, 100%);
+  }
+
+  .auto-wait-input {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .auto-wait-input input {
+    width: 112px;
+  }
+
+  .auto-wait-input > span {
+    color: var(--ink-soft);
+    font-size: 0.8rem;
+    font-weight: 700;
+  }
+
+  .auto-wait-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+
+  .auto-wait-presets .is-selected {
+    border-color: var(--english);
+    color: var(--english-ink);
+    background: var(--english-pale);
   }
 
   .plan-mode {

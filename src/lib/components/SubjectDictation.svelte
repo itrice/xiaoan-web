@@ -1,11 +1,19 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { api } from "../api";
-  import { dictationPauseSeconds } from "../dictation-playback";
+  import {
+    dictationAutoWaitSeconds,
+    normalizeDictationAutoWaitSeconds
+  } from "../dictation-playback";
+  import {
+    createPausableAudio,
+    createPausableWait
+  } from "../dictation-pause";
   import { runDoubleRead } from "../dictation-cycle";
   import {
     hasUnheardDictationItems,
     markDictationHeard,
+    nextGradingIndexAfterMark,
     prepareDictationReviews,
     selectHeardDictationItems
   } from "../dictation-progress";
@@ -43,8 +51,17 @@
     cancelled?: boolean;
     message?: string;
   };
+  type ActivePlayback = {
+    readonly kind: "audio" | "wait";
+    readonly paused: boolean;
+    pause(): void;
+    resume(): void;
+    cancel(): void;
+  };
 
   interface VocabSettings {
+    englishAutoWaitSeconds?: number;
+    chineseAutoWaitSeconds?: number;
     textbooks: Record<DictationSubject, number | null>;
   }
 
@@ -121,6 +138,8 @@
   let actionMessage = $state("");
   let plan = $state<TrainingPlan | null>(null);
   let settings = $state<VocabSettings | null>(null);
+  let englishAutoWaitSeconds = $state(10);
+  let chineseAutoWaitSeconds = $state(10);
   let pageSize = $state(10);
   let mode = $state<ViewMode>("new");
   let reviewStatus = $state<ReviewStatus>("active");
@@ -154,12 +173,11 @@
   let cancelUnfinishedSubmitButton = $state<HTMLButtonElement | null>(null);
   let requestId = 0;
   let speechToken = 0;
-  let playbackCleanup: (() => void) | null = null;
-  let waitTimer: number | null = null;
-  let waitResolve: ((completed: boolean) => void) | null = null;
-  let countdownDeadline = 0;
+  let activePlayback: ActivePlayback | null = null;
   const preloadedAudio = new Map<string, HTMLAudioElement>();
   const MAX_PRELOADED_AUDIO = 4;
+  const GRADING_ADVANCE_GUARD_MS = 250;
+  let gradingAdvanceLockedUntil = 0;
 
   let todayWords = $derived(plan?.todayNewWords || []);
   let todayPageCount = $derived(
@@ -276,37 +294,13 @@
       // Some browsers do not allow seeking before metadata is ready.
     }
 
-    return new Promise((resolve) => {
-      let settled = false;
-      const startTimer = window.setTimeout(() => finish(false), 4000);
-
-      const stopAudio = () => {
-        audio.pause();
-        try {
-          audio.currentTime = 0;
-        } catch {
-          // Ignore reset failures for media that failed before metadata loaded.
-        }
-      };
-      const finish = (ok: boolean, cancelled = false) => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(startTimer);
-        if (!ok) stopAudio();
-        audio.onplaying = null;
-        audio.onended = null;
-        audio.onerror = null;
-        if (playbackCleanup === cleanup) playbackCleanup = null;
-        resolve({ ok, cancelled });
-      };
-      const cleanup = () => finish(false, true);
-      playbackCleanup = cleanup;
-
-      audio.onplaying = () => window.clearTimeout(startTimer);
-      audio.onended = () => finish(true);
-      audio.onerror = () => finish(false);
-      audio.play().catch(() => finish(false));
-    });
+    const playback = createPausableAudio(audio);
+    activePlayback = playback;
+    try {
+      return await playback.promise;
+    } finally {
+      if (activePlayback === playback) activePlayback = null;
+    }
   }
 
   async function playDictationSpeech(
@@ -361,20 +355,9 @@
 
   function cancelPlayback(): void {
     speechToken += 1;
-    if (playbackCleanup) {
-      const cleanup = playbackCleanup;
-      playbackCleanup = null;
-      cleanup();
-    }
-    if (waitTimer) {
-      window.clearInterval(waitTimer);
-      waitTimer = null;
-    }
-    if (waitResolve) {
-      const resolve = waitResolve;
-      waitResolve = null;
-      resolve(false);
-    }
+    const playback = activePlayback;
+    activePlayback = null;
+    playback?.cancel();
     countdownSeconds = null;
     readStage = "idle";
   }
@@ -423,27 +406,21 @@
     preloadedAudio.clear();
   }
 
-  function waitForDictationInterval(milliseconds: number): Promise<boolean> {
-    countdownDeadline = Date.now() + milliseconds;
-    countdownSeconds = Math.ceil(milliseconds / 1000);
-    return new Promise((resolve) => {
-      const finish = (completed: boolean) => {
-        if (!waitResolve) return;
-        waitResolve = null;
-        if (waitTimer) {
-          window.clearInterval(waitTimer);
-          waitTimer = null;
-        }
-        countdownSeconds = null;
-        resolve(completed);
-      };
-      waitResolve = finish;
-      waitTimer = window.setInterval(() => {
-        const remaining = Math.max(0, countdownDeadline - Date.now());
-        countdownSeconds = Math.ceil(remaining / 1000);
-        if (remaining <= 0) finish(true);
-      }, 250);
+  async function waitForDictationInterval(
+    milliseconds: number
+  ): Promise<boolean> {
+    const playback = createPausableWait(milliseconds, {
+      onTick: (remainingMs) => {
+        countdownSeconds =
+          remainingMs > 0 ? Math.ceil(remainingMs / 1000) : null;
+      }
     });
+    activePlayback = playback;
+    try {
+      return await playback.promise;
+    } finally {
+      if (activePlayback === playback) activePlayback = null;
+    }
   }
 
   function reportPlaybackFailure(message: string): void {
@@ -532,7 +509,11 @@
       reportPlaybackFailure(result.message || "朗读失败，请重试。");
       return;
     }
-    const pauseSeconds = dictationPauseSeconds(text);
+    const pauseSeconds = dictationAutoWaitSeconds({
+      subject,
+      englishAutoWaitSeconds,
+      chineseAutoWaitSeconds
+    });
     playbackState = "waiting";
     const intervalCompleted = await waitForDictationInterval(
       pauseSeconds * 1000
@@ -594,19 +575,30 @@
     ) {
       return;
     }
-    cancelPlayback();
+    if (activePlayback) {
+      activePlayback.pause();
+    } else {
+      // Audio may still be loading before playback starts. Invalidate that
+      // preparation so nothing starts playing while paused.
+      cancelPlayback();
+    }
     autoPaused = true;
     playbackState = "paused";
-    countdownSeconds = null;
     playbackNotice = "";
   }
 
   async function resumeAutoPlayback(): Promise<void> {
     if (playbackMode !== "auto" || !autoPaused || flowCompleted) return;
     autoPaused = false;
-    playbackState = "idle";
     playbackNotice = "";
+    if (activePlayback?.paused) {
+      playbackState =
+        activePlayback.kind === "audio" ? "speaking" : "waiting";
+      activePlayback.resume();
+      return;
+    }
     cancelPlayback();
+    playbackState = "idle";
     await runAutoPlayback();
   }
 
@@ -643,6 +635,7 @@
     playbackNotice = "";
     phase = "grading";
     gradingIndex = 0;
+    gradingAdvanceLockedUntil = 0;
     void preloadUpcomingAudio(heardItems, 0);
   }
 
@@ -725,6 +718,12 @@
     itemsByStatus = { active: [], mastered: [] };
     try {
       settings = await api<VocabSettings>("/vocab/settings");
+      englishAutoWaitSeconds = normalizeDictationAutoWaitSeconds(
+        settings.englishAutoWaitSeconds
+      );
+      chineseAutoWaitSeconds = normalizeDictationAutoWaitSeconds(
+        settings.chineseAutoWaitSeconds
+      );
       const textbookId = settings.textbooks[subject];
       if (!textbookId) {
         if (copy.needsBookChoice) configurationNeedsBook = true;
@@ -811,9 +810,12 @@
       if (source === "review") {
         params.set("status", reviewStatus);
       }
-      const data = await api<{ items: DictationItem[] }>(
-        `/vocab/dictation?${params.toString()}`
-      );
+      const [data] = await Promise.all([
+        api<{ items: DictationItem[] }>(
+          `/vocab/dictation?${params.toString()}`
+        ),
+        refreshDictationAutoWaitSettings()
+      ]);
       if (!data.items.length) {
         actionMessage =
           source === "new" ? copy.noNew : copy.noReviewActive;
@@ -844,12 +846,36 @@
     }
   }
 
-  function markCurrent(correct: boolean | null) {
+  async function refreshDictationAutoWaitSettings(): Promise<void> {
+    try {
+      const nextSettings = await api<VocabSettings>("/vocab/settings");
+      settings = nextSettings;
+      englishAutoWaitSeconds = normalizeDictationAutoWaitSeconds(
+        nextSettings.englishAutoWaitSeconds
+      );
+      chineseAutoWaitSeconds = normalizeDictationAutoWaitSeconds(
+        nextSettings.chineseAutoWaitSeconds
+      );
+    } catch {
+      // Keep the last valid value so a settings failure never blocks dictation.
+    }
+  }
+
+  function markCurrentAndAdvance(correct: boolean) {
     if (phase !== "grading") return;
     const current = currentGrading;
     if (!current) return;
+    const now = Date.now();
+    if (now < gradingAdvanceLockedUntil) return;
     current.correct = correct;
-    if (correct !== null) actionMessage = "";
+    actionMessage = "";
+    const nextIndex = nextGradingIndexAfterMark(
+      gradingIndex,
+      activeGradingItems.length
+    );
+    if (nextIndex === null) return;
+    gradingAdvanceLockedUntil = now + GRADING_ADVANCE_GUARD_MS;
+    void moveDictation(1);
   }
 
   async function moveDictation(direction: -1 | 1): Promise<void> {
@@ -1389,8 +1415,7 @@
             class="mark-correct"
             class:active={currentGrading.correct === true}
             aria-pressed={currentGrading.correct === true}
-            onclick={() =>
-              markCurrent(currentGrading.correct === true ? null : true)}
+            onclick={() => markCurrentAndAdvance(true)}
           >
             正确
           </button>
@@ -1399,8 +1424,7 @@
             class="mark-incorrect"
             class:active={currentGrading.correct === false}
             aria-pressed={currentGrading.correct === false}
-            onclick={() =>
-              markCurrent(currentGrading.correct === false ? null : false)}
+            onclick={() => markCurrentAndAdvance(false)}
           >
             错误
           </button>
