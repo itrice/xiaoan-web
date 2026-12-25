@@ -217,3 +217,20 @@ test("未播放任何词时不能进入空核对页，单条复习也不出现�
     "请先朗读至少一个单词，再进入核对。"
   );
 });
+
+test("核对点击正确或错误后自动进入下一词，最后一项保留显式提交", () => {
+  const source = readFileSync(
+    "src/lib/components/SubjectDictation.svelte",
+    "utf8"
+  );
+  assert.match(
+    source,
+    /function markCurrentAndAdvance\(correct: boolean\)[\s\S]*?nextGradingIndexAfterMark\([\s\S]*?if \(nextIndex === null\) return;[\s\S]*?void moveDictation\(1\);/
+  );
+  assert.match(source, /onclick=\{\(\) => markCurrentAndAdvance\(true\)\}/);
+  assert.match(source, /onclick=\{\(\) => markCurrentAndAdvance\(false\)\}/);
+  assert.doesNotMatch(
+    source,
+    /markCurrent\(currentGrading\.correct === (true|false) \? null/
+  );
+});
