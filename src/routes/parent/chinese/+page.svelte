@@ -5,10 +5,18 @@
     getSubjectTextbooks,
     getSubjectTrainingPlan,
     getVocabSettings,
+    saveSubjectAutoWaitSeconds,
     saveSubjectTrainingPlan,
     saveVocabTextbook,
     type SubjectTrainingPlan
   } from "../../../lib/parent-settings";
+  import {
+    DICTATION_AUTO_WAIT_DEFAULT_SECONDS,
+    DICTATION_AUTO_WAIT_MAX_SECONDS,
+    DICTATION_AUTO_WAIT_MIN_SECONDS,
+    normalizeDictationAutoWaitSeconds,
+    parseDictationAutoWaitSeconds
+  } from "../../../lib/dictation-playback";
   import {
     estimateTrainingPlan,
     parseTrainingDailyCount,
@@ -42,6 +50,14 @@
     kind: "success" | "error";
     text: string;
   } | null>(null);
+  let autoWaitSeconds = $state<string | number>(
+    DICTATION_AUTO_WAIT_DEFAULT_SECONDS
+  );
+  let savingAutoWait = $state(false);
+  let autoWaitFeedback = $state<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
 
   let textbooks = $derived(booksResponse?.textbooks ?? []);
   let currentBook = $derived(
@@ -60,6 +76,12 @@
       ),
       plan
     })
+  );
+  let savedAutoWaitSeconds = $derived(
+    settings?.chineseAutoWaitSeconds ?? DICTATION_AUTO_WAIT_DEFAULT_SECONDS
+  );
+  let parsedAutoWaitSeconds = $derived(
+    parseDictationAutoWaitSeconds(autoWaitSeconds)
   );
 
   function errorText(cause: unknown, fallback: string) {
@@ -84,7 +106,7 @@
     if (next === "plan") void loadPlan();
   }
 
-  async function loadBooks() {
+  async function loadBooks(syncAutoWait = true) {
     loading = true;
     loadError = "";
     textbookFeedback = "";
@@ -95,6 +117,11 @@
       ]);
       booksResponse = books;
       settings = storedSettings;
+      if (syncAutoWait) {
+        autoWaitSeconds = normalizeDictationAutoWaitSeconds(
+          storedSettings.chineseAutoWaitSeconds
+        );
+      }
       const id =
         storedSettings.textbooks?.chinese ?? books.currentTextbookId ?? null;
       currentId = id;
@@ -154,7 +181,7 @@
       const stored = await getVocabSettings();
       settings = stored;
       currentId = stored.textbooks?.chinese ?? selectedId;
-      await loadBooks();
+      await loadBooks(false);
       await loadPlan();
       textbookFeedback = "教材已保存";
     } catch (cause) {
@@ -215,6 +242,51 @@
     }
   }
 
+  async function saveAutoWait(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (savingAutoWait) return;
+    const seconds = parseDictationAutoWaitSeconds(autoWaitSeconds);
+    autoWaitFeedback = null;
+    if (seconds === null) {
+      autoWaitFeedback = {
+        kind: "error",
+        text: `等待时间需为 ${DICTATION_AUTO_WAIT_MIN_SECONDS}–${DICTATION_AUTO_WAIT_MAX_SECONDS} 的整数秒。`
+      };
+      return;
+    }
+    if (seconds === savedAutoWaitSeconds) {
+      autoWaitSeconds = seconds;
+      autoWaitFeedback = {
+        kind: "success",
+        text: `当前已是 ${seconds} 秒，无需重复保存。`
+      };
+      return;
+    }
+
+    savingAutoWait = true;
+    try {
+      const nextSettings = await saveSubjectAutoWaitSeconds(
+        "chinese",
+        seconds
+      );
+      settings = nextSettings;
+      autoWaitSeconds = normalizeDictationAutoWaitSeconds(
+        nextSettings.chineseAutoWaitSeconds
+      );
+      autoWaitFeedback = {
+        kind: "success",
+        text: "语文自动等待时间已保存，将从下一场语文听写开始生效。"
+      };
+    } catch (cause) {
+      autoWaitFeedback = {
+        kind: "error",
+        text: errorText(cause, "语文自动等待时间保存失败，请重试。")
+      };
+    } finally {
+      savingAutoWait = false;
+    }
+  }
+
   onMount(() => {
     tab = readTabFromUrl();
     void loadBooks().then(() => {
@@ -255,7 +327,7 @@
   {:else if loadError}
     <div class="page-state">
       <p>{loadError}</p>
-      <button class="secondary-button" type="button" onclick={loadBooks}>重新读取</button>
+      <button class="secondary-button" type="button" onclick={() => loadBooks()}>重新读取</button>
     </div>
   {:else}
     {#if tab === "textbook"}
@@ -330,6 +402,87 @@
             <span class="plan-book">{currentBook.name}</span>
           {/if}
         </header>
+
+        <section
+          class="auto-wait-setting"
+          aria-labelledby="chinese-auto-wait-title"
+        >
+          <div class="auto-wait-heading">
+            <div>
+              <span class="panel-kicker">自动播放节奏</span>
+              <h3 id="chinese-auto-wait-title">语文自动等待时间</h3>
+            </div>
+            <span class="auto-wait-current">
+              当前 {savedAutoWaitSeconds} 秒
+            </span>
+          </div>
+          <form
+            class="auto-wait-form"
+            onsubmit={saveAutoWait}
+            novalidate
+          >
+            <div class="auto-wait-controls">
+              <label class="plan-editor-field auto-wait-field">
+                <span>每词结束后等待</span>
+                <div class="auto-wait-input">
+                  <input
+                    type="number"
+                    min={DICTATION_AUTO_WAIT_MIN_SECONDS}
+                    max={DICTATION_AUTO_WAIT_MAX_SECONDS}
+                    step="1"
+                    inputmode="numeric"
+                    bind:value={autoWaitSeconds}
+                    aria-describedby="chinese-auto-wait-help"
+                    disabled={savingAutoWait}
+                  />
+                  <span>秒</span>
+                </div>
+              </label>
+              <div class="auto-wait-presets" aria-label="常用等待时间">
+                {#each [5, 10, 15] as seconds}
+                  <button
+                    type="button"
+                    class="secondary-button compact-button"
+                    class:is-selected={parsedAutoWaitSeconds === seconds}
+                    aria-pressed={parsedAutoWaitSeconds === seconds}
+                    onclick={() => {
+                      autoWaitSeconds = seconds;
+                      autoWaitFeedback = null;
+                    }}
+                    disabled={savingAutoWait}
+                  >
+                    {seconds} 秒
+                  </button>
+                {/each}
+              </div>
+            </div>
+            <p class="plan-hint" id="chinese-auto-wait-help">
+              当前字词最后一轮朗读结束后，等待
+              {parsedAutoWaitSeconds ?? savedAutoWaitSeconds}
+              秒再自动播下一词（最后一个词后进入核对）。范围
+              {DICTATION_AUTO_WAIT_MIN_SECONDS}–{DICTATION_AUTO_WAIT_MAX_SECONDS}
+              秒的整数，仅对当前孩子生效，不影响英语和其他孩子。
+            </p>
+            <div class="auto-wait-actions">
+              <button
+                class="primary-button"
+                type="submit"
+                disabled={savingAutoWait}
+              >
+                {savingAutoWait ? "保存中…" : "保存等待时间"}
+              </button>
+            </div>
+          </form>
+          {#if autoWaitFeedback}
+            <p
+              class="feedback"
+              class:is-error={autoWaitFeedback.kind === "error"}
+              role={autoWaitFeedback.kind === "error" ? "alert" : "status"}
+            >
+              {autoWaitFeedback.text}
+            </p>
+          {/if}
+        </section>
 
         {#if currentId == null}
           <div class="inline-state">请先选择语文教材</div>
@@ -701,6 +854,98 @@
     font-size: 0.74rem;
     line-height: 1.5;
     overflow-wrap: anywhere;
+  }
+
+  .auto-wait-setting {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-deep);
+  }
+
+  .auto-wait-heading {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .auto-wait-heading h3 {
+    margin: 4px 0 0;
+    font-size: 1rem;
+  }
+
+  .auto-wait-current {
+    flex: none;
+    padding: 4px 9px;
+    border-radius: var(--radius-pill);
+    color: var(--chinese-ink);
+    background: var(--chinese-pale);
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+
+  .auto-wait-form {
+    display: grid;
+    gap: 10px;
+  }
+
+  .auto-wait-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px;
+  }
+
+  .auto-wait-field {
+    display: grid;
+    width: min(180px, 100%);
+    gap: 5px;
+    color: var(--ink-soft);
+    font-size: 0.76rem;
+  }
+
+  .auto-wait-input {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .auto-wait-input input {
+    width: 112px;
+    min-height: 40px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    color: var(--ink);
+    background: var(--card);
+    font: inherit;
+  }
+
+  .auto-wait-input > span {
+    color: var(--ink-soft);
+    font-size: 0.8rem;
+    font-weight: 700;
+  }
+
+  .auto-wait-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+
+  .auto-wait-presets .is-selected {
+    border-color: var(--chinese);
+    color: var(--chinese-ink);
+    background: var(--chinese-pale);
+  }
+
+  .auto-wait-actions {
+    display: flex;
+    justify-content: flex-end;
   }
 
   .plan-grid {

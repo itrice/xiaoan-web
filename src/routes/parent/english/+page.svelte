@@ -2,11 +2,11 @@
   import { onMount, tick } from "svelte";
   import { api } from "../../../lib/api";
   import {
-    ENGLISH_AUTO_WAIT_DEFAULT_SECONDS,
-    ENGLISH_AUTO_WAIT_MAX_SECONDS,
-    ENGLISH_AUTO_WAIT_MIN_SECONDS,
-    normalizeEnglishAutoWaitSeconds,
-    parseEnglishAutoWaitSeconds
+    DICTATION_AUTO_WAIT_DEFAULT_SECONDS,
+    DICTATION_AUTO_WAIT_MAX_SECONDS,
+    DICTATION_AUTO_WAIT_MIN_SECONDS,
+    normalizeDictationAutoWaitSeconds,
+    parseDictationAutoWaitSeconds
   } from "../../../lib/dictation-playback";
   import {
     canManageWordbook,
@@ -91,7 +91,7 @@
   } | null>(null);
   let planRequest = 0;
   let autoWaitSeconds = $state<string | number>(
-    ENGLISH_AUTO_WAIT_DEFAULT_SECONDS
+    DICTATION_AUTO_WAIT_DEFAULT_SECONDS
   );
   let savingAutoWait = $state(false);
   let autoWaitFeedback = $state<{
@@ -135,10 +135,10 @@
     })
   );
   let savedAutoWaitSeconds = $derived(
-    settings?.englishAutoWaitSeconds ?? ENGLISH_AUTO_WAIT_DEFAULT_SECONDS
+    settings?.englishAutoWaitSeconds ?? DICTATION_AUTO_WAIT_DEFAULT_SECONDS
   );
   let parsedAutoWaitSeconds = $derived(
-    parseEnglishAutoWaitSeconds(autoWaitSeconds)
+    parseDictationAutoWaitSeconds(autoWaitSeconds)
   );
 
   function choosePlanBook(
@@ -175,7 +175,7 @@
     books = catalog.textbooks;
     settings = nextSettings;
     if (syncAutoWait) {
-      autoWaitSeconds = normalizeEnglishAutoWaitSeconds(
+      autoWaitSeconds = normalizeDictationAutoWaitSeconds(
         nextSettings.englishAutoWaitSeconds
       );
     }
@@ -715,12 +715,12 @@
   async function saveAutoWait(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (savingAutoWait) return;
-    const seconds = parseEnglishAutoWaitSeconds(autoWaitSeconds);
+    const seconds = parseDictationAutoWaitSeconds(autoWaitSeconds);
     autoWaitFeedback = null;
     if (seconds === null) {
       autoWaitFeedback = {
         kind: "error",
-        text: `等待时间需为 ${ENGLISH_AUTO_WAIT_MIN_SECONDS}–${ENGLISH_AUTO_WAIT_MAX_SECONDS} 的整数秒。`
+        text: `等待时间需为 ${DICTATION_AUTO_WAIT_MIN_SECONDS}–${DICTATION_AUTO_WAIT_MAX_SECONDS} 的整数秒。`
       };
       return;
     }
@@ -743,7 +743,7 @@
         }
       );
       settings = nextSettings;
-      autoWaitSeconds = normalizeEnglishAutoWaitSeconds(
+      autoWaitSeconds = normalizeDictationAutoWaitSeconds(
         nextSettings.englishAutoWaitSeconds
       );
       autoWaitFeedback = {
@@ -1157,8 +1157,8 @@
                   <div class="auto-wait-input">
                     <input
                       type="number"
-                      min={ENGLISH_AUTO_WAIT_MIN_SECONDS}
-                      max={ENGLISH_AUTO_WAIT_MAX_SECONDS}
+                      min={DICTATION_AUTO_WAIT_MIN_SECONDS}
+                      max={DICTATION_AUTO_WAIT_MAX_SECONDS}
                       step="1"
                       inputmode="numeric"
                       bind:value={autoWaitSeconds}
@@ -1190,7 +1190,7 @@
                 当前单词最后一轮朗读结束后，等待
                 {parsedAutoWaitSeconds ?? savedAutoWaitSeconds}
                 秒再自动播放下一词（最后一个词后进入核对）。范围
-                {ENGLISH_AUTO_WAIT_MIN_SECONDS}–{ENGLISH_AUTO_WAIT_MAX_SECONDS}
+                {DICTATION_AUTO_WAIT_MIN_SECONDS}–{DICTATION_AUTO_WAIT_MAX_SECONDS}
                 秒的整数，仅对当前孩子生效，不影响语文和其他孩子。
               </p>
               <div class="plan-actions">

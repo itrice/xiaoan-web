@@ -56,6 +56,20 @@ export async function saveVocabTextbook(
   });
 }
 
+export async function saveSubjectAutoWaitSeconds(
+  subject: ParentSubject,
+  seconds: number
+): Promise<VocabularySettings> {
+  const key =
+    subject === "chinese"
+      ? "chineseAutoWaitSeconds"
+      : "englishAutoWaitSeconds";
+  return api<VocabularySettings>("/vocab/settings", {
+    method: "PUT",
+    body: JSON.stringify({ [key]: seconds })
+  });
+}
+
 export async function getSubjectTrainingPlan(
   subject: ParentSubject,
   textbookId: number
