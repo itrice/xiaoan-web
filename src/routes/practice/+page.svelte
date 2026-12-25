@@ -695,11 +695,11 @@
           {#if taskAssets.length}
             <div
               class="question-images"
-              aria-label="原题图片"
+              aria-label="题目图片"
               aria-busy={taskImagesLoading}
             >
               <p class="question-image-caption">
-                原题图片（OCR 保存的原题区域，或题目中的示意图）
+                题目图片（上传的题图或题目中的示意图）
               </p>
               {#if taskImagesLoading}
                 <div class="question-image-state" role="status">

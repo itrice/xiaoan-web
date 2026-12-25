@@ -3,9 +3,15 @@
   import { goto } from "$app/navigation";
   import { api } from "../../../lib/api";
   import { protectedImage } from "../../../lib/protected-image";
+  import {
+    type QuestionAssetRole,
+    questionContentImages
+  } from "../../../lib/question-bank";
 
   interface Attachment {
     id: number;
+    kind?: "question" | "part" | "draft" | "answer";
+    assetRole?: QuestionAssetRole;
     mimeType: string;
     displayUrl: string;
   }
@@ -87,6 +93,9 @@
     )
   );
   let hintLevel = $derived(hints.at(-1)?.level || 0);
+  let questionImages = $derived(
+    questionContentImages(question?.attachments)
+  );
 
   function idempotencyKey(prefix: string) {
     return `${prefix}-${crypto.randomUUID()}`;
@@ -329,9 +338,9 @@
             {question.question || "图片题"}
           </span>
         </h2>
-        {#if question.attachments?.length}
+        {#if questionImages.length}
           <div class="attachment-list">
-            {#each question.attachments as attachment}
+            {#each questionImages as attachment}
               <img
                 use:protectedImage={attachment.displayUrl}
                 alt="题目附件"
