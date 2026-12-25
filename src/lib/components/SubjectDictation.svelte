@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { api } from "../api";
-  import { dictationPauseSeconds } from "../dictation-playback";
+  import {
+    dictationAutoWaitSeconds,
+    normalizeEnglishAutoWaitSeconds
+  } from "../dictation-playback";
   import { runDoubleRead } from "../dictation-cycle";
   import {
     hasUnheardDictationItems,
@@ -45,6 +48,7 @@
   };
 
   interface VocabSettings {
+    englishAutoWaitSeconds?: number;
     textbooks: Record<DictationSubject, number | null>;
   }
 
@@ -121,6 +125,7 @@
   let actionMessage = $state("");
   let plan = $state<TrainingPlan | null>(null);
   let settings = $state<VocabSettings | null>(null);
+  let englishAutoWaitSeconds = $state(10);
   let pageSize = $state(10);
   let mode = $state<ViewMode>("new");
   let reviewStatus = $state<ReviewStatus>("active");
@@ -532,7 +537,11 @@
       reportPlaybackFailure(result.message || "朗读失败，请重试。");
       return;
     }
-    const pauseSeconds = dictationPauseSeconds(text);
+    const pauseSeconds = dictationAutoWaitSeconds({
+      subject,
+      text,
+      englishAutoWaitSeconds
+    });
     playbackState = "waiting";
     const intervalCompleted = await waitForDictationInterval(
       pauseSeconds * 1000
@@ -725,6 +734,9 @@
     itemsByStatus = { active: [], mastered: [] };
     try {
       settings = await api<VocabSettings>("/vocab/settings");
+      englishAutoWaitSeconds = normalizeEnglishAutoWaitSeconds(
+        settings.englishAutoWaitSeconds
+      );
       const textbookId = settings.textbooks[subject];
       if (!textbookId) {
         if (copy.needsBookChoice) configurationNeedsBook = true;
@@ -811,9 +823,12 @@
       if (source === "review") {
         params.set("status", reviewStatus);
       }
-      const data = await api<{ items: DictationItem[] }>(
-        `/vocab/dictation?${params.toString()}`
-      );
+      const [data] = await Promise.all([
+        api<{ items: DictationItem[] }>(
+          `/vocab/dictation?${params.toString()}`
+        ),
+        refreshEnglishAutoWaitSeconds()
+      ]);
       if (!data.items.length) {
         actionMessage =
           source === "new" ? copy.noNew : copy.noReviewActive;
@@ -841,6 +856,19 @@
         error instanceof Error ? error.message : "听写队列加载失败。";
     } finally {
       busy = false;
+    }
+  }
+
+  async function refreshEnglishAutoWaitSeconds(): Promise<void> {
+    if (subject !== "english") return;
+    try {
+      const nextSettings = await api<VocabSettings>("/vocab/settings");
+      settings = nextSettings;
+      englishAutoWaitSeconds = normalizeEnglishAutoWaitSeconds(
+        nextSettings.englishAutoWaitSeconds
+      );
+    } catch {
+      // Keep the last valid value so a settings failure never blocks dictation.
     }
   }
 
