@@ -1351,7 +1351,7 @@
 
 {#if editConfirmTarget}
   <div class="confirm-backdrop" role="presentation">
-    <section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-confirm-title">
+    <div class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-confirm-title">
       <div class="confirm-mark" aria-hidden="true">✎</div>
       <h2 id="edit-confirm-title">进入修正流程？</h2>
       <p>
@@ -1362,13 +1362,13 @@
         <button type="button" class="secondary-button compact" onclick={() => (editConfirmTarget = null)}>取消</button>
         <button type="button" class="primary-button compact" onclick={confirmEdit}>继续修正</button>
       </div>
-    </section>
+    </div>
   </div>
 {/if}
 
 {#if deleteTarget}
   <div class="confirm-backdrop" role="presentation">
-    <section class="confirm-dialog danger-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title">
+    <div class="confirm-dialog danger-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title">
       <div class="confirm-mark danger" aria-hidden="true">!</div>
       <h2 id="delete-confirm-title">删除这道题？</h2>
       <p class="delete-summary">
@@ -1388,7 +1388,7 @@
           {deleteBusy ? "删除中…" : "确认删除"}
         </button>
       </div>
-    </section>
+    </div>
   </div>
 {/if}
 
@@ -1892,6 +1892,7 @@
     line-height: 1.48;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .row-bottom {
@@ -2373,6 +2374,7 @@
     background: var(--paper-deep);
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .delete-warning {
