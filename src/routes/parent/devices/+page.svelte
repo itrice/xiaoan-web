@@ -44,7 +44,7 @@
         listFamilyDevices(),
         listFamilyStudents()
       ]);
-      devices = nextDevices;
+      devices = nextDevices.filter((device) => device.status === "active");
       students = nextStudents.filter((student) => student.status === "active");
       if (!pairStudentId && students.length) pairStudentId = students[0].id;
     } catch (error) {
@@ -99,7 +99,7 @@
     try {
       await revokeFamilyDevice(device.id);
       await load();
-      successMessage = `“${device.name}”已吊销。`;
+      successMessage = `“${device.name}”已完成吊销并从列表移除。终端清除旧绑定后可重新扫码绑定。`;
     } catch (error) {
       errorMessage = error instanceof Error ? error.message : "吊销设备失败";
     } finally {
@@ -132,7 +132,7 @@
     <div>
       <span class="kicker">安全配对</span>
       <h2>绑定一台新终端</h2>
-      <p>推荐：在设备上打开“扫码绑定”，家长用手机扫描设备屏幕二维码后确认孩子。二维码短时有效、单次领取，设备不会把长期令牌显示在屏幕上。</p>
+      <p>推荐：在设备上打开“扫码绑定”，家长用手机扫描设备屏幕二维码后确认孩子。二维码短时有效、单次领取，设备不会把长期令牌显示在屏幕上。旧绑定完成吊销后，终端清除旧凭据可重新扫码，旧记录不会继续显示。</p>
     </div>
     <div class="manual-code">
       <label>
@@ -157,7 +157,7 @@
 
   <div class="list-heading">
     <h2>家庭设备</h2>
-    <span>{devices.filter((device) => device.status === "active").length} 台有效</span>
+    <span>{devices.length} 台有效</span>
   </div>
 
   {#if loading}
@@ -167,16 +167,14 @@
   {:else}
     <div class="device-list">
       {#each devices as device (device.id)}
-        <article class:revoked={device.status === "revoked"} class="device-card">
+        <article class="device-card">
           <div class="device-top">
             <div class="device-icon" aria-hidden="true">{device.kind === "eink" ? "屏" : "机"}</div>
             <div class="device-copy">
               <h3>{device.name || deviceKind(device.kind)}</h3>
               <p>{deviceKind(device.kind)} · {device.publicId}</p>
             </div>
-            {#if device.status === "revoked"}
-              <span class="status revoked">已吊销</span>
-            {:else if device.online}
+            {#if device.online}
               <span class="status online">在线</span>
             {:else}
               <span class="status offline">离线</span>
@@ -186,25 +184,23 @@
             <div><dt>最近心跳</dt><dd>{formatTime(device.lastSeenAt)}</dd></div>
             <div><dt>绑定时间</dt><dd>{formatTime(device.pairedAt)}</dd></div>
           </dl>
-          {#if device.status === "active"}
-            <div class="device-actions">
-              <label>
-                <span>当前孩子</span>
-                <select
-                  value={device.boundStudentId}
-                  onchange={(event) => rebind(device, Number(event.currentTarget.value))}
-                  disabled={busyId === device.id}
-                >
-                  {#each students as student (student.id)}
-                    <option value={student.id}>{student.name} · {student.grade} 年级</option>
-                  {/each}
-                </select>
-              </label>
-              <button class="danger-button" type="button" onclick={() => revoke(device)} disabled={busyId === device.id}>
-                吊销设备
-              </button>
-            </div>
-          {/if}
+          <div class="device-actions">
+            <label>
+              <span>当前孩子</span>
+              <select
+                value={device.boundStudentId}
+                onchange={(event) => rebind(device, Number(event.currentTarget.value))}
+                disabled={busyId === device.id}
+              >
+                {#each students as student (student.id)}
+                  <option value={student.id}>{student.name} · {student.grade} 年级</option>
+                {/each}
+              </select>
+            </label>
+            <button class="danger-button" type="button" onclick={() => revoke(device)} disabled={busyId === device.id}>
+              吊销设备
+            </button>
+          </div>
         </article>
       {/each}
     </div>
@@ -245,7 +241,6 @@
   .list-heading span { color: var(--ink-soft); font-size: 0.82rem; }
   .device-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .device-card { display: grid; gap: 14px; padding: 17px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--card); }
-  .device-card.revoked { opacity: 0.68; }
   .device-top { display: flex; align-items: center; gap: 11px; }
   .device-icon { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 13px; color: var(--math-ink); background: var(--math-pale); font-weight: 800; }
   .device-copy { flex: 1; min-width: 0; }
@@ -254,7 +249,6 @@
   .status { padding: 5px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
   .status.online { color: #17683f; background: #ddf6e8; }
   .status.offline { color: #735c37; background: #f4eedf; }
-  .status.revoked { color: #8d3b35; background: #f8e3e0; }
   dl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
   dl div { display: grid; gap: 3px; }
   dt { color: var(--ink-soft); font-size: 0.72rem; }
