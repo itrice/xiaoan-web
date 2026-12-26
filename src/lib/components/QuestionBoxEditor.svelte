@@ -139,9 +139,8 @@
         style:height={`${question.region.height * 100}%`}
         role="group"
         aria-label={`第 ${question.questionNo || index + 1} 题${question.text ? `：${question.text.slice(0, 50)}` : ""}`}
-        tabindex="0"
         onpointerdown={(event) => start(event, question, "move")}
-        onfocus={() => (focusedId = question.id)}
+        onfocusin={() => (focusedId = question.id)}
       >
         <label class="box-marker" onpointerdown={(event) => event.stopPropagation()}>
           <input
