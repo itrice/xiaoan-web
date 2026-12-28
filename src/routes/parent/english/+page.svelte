@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { api } from "../../../lib/api";
   import {
     DICTATION_AUTO_WAIT_DEFAULT_SECONDS,
@@ -25,6 +25,13 @@
     type VocabularySettings,
     type VocabularyWordbookDeleted
   } from "../../../lib/english-settings";
+  import {
+    getBookAudioSummary,
+    startBookAudioJob,
+    type VocabAudioJob,
+    type VocabAudioJobMode,
+    type VocabAudioSummary
+  } from "../../../lib/vocab-audio-generation";
 
   const SEMESTERS: Array<{ value: Semester; label: string }> = [
     { value: "upper", label: "上册" },
@@ -77,6 +84,18 @@
   } | null>(null);
   let importResult = $state<ImportResult | null>(null);
   let importResultPage = $state(1);
+
+  let audioSummary = $state<VocabAudioSummary | null>(null);
+  let audioLoading = $state(false);
+  let audioError = $state("");
+  let audioFeedback = $state("");
+  let audioStartingMode = $state<VocabAudioJobMode | null>(null);
+  let audioRequest = 0;
+  let audioPollTimer: number | null = null;
+  let audioConfirmDialog = $state<HTMLDialogElement>();
+  let audioConfirmHeading = $state<HTMLHeadingElement>();
+  let audioConfirmCancelButton = $state<HTMLButtonElement>();
+  let audioRegenerateButton = $state<HTMLButtonElement>();
 
   let plan = $state<EnglishTrainingPlan | null>(null);
   let planLoading = $state(false);
@@ -140,6 +159,30 @@
   let parsedAutoWaitSeconds = $derived(
     parseDictationAutoWaitSeconds(autoWaitSeconds)
   );
+  let audioJob = $derived(audioSummary?.job ?? null);
+  let audioJobActive = $derived(
+    audioJob?.status === "queued" || audioJob?.status === "running"
+  );
+  let audioBusy = $derived(
+    audioJobActive || audioStartingMode !== null
+  );
+  let canGenerateMissingAudio = $derived(
+    Boolean(
+      selectedBook?.kind === "wordbook" &&
+        audioSummary?.generationAvailable &&
+        !audioBusy &&
+        audioSummary.total > 0 &&
+        audioSummary.missing > 0
+    )
+  );
+  let canRegenerateAudio = $derived(
+    Boolean(
+      selectedBook?.kind === "wordbook" &&
+        audioSummary?.generationAvailable &&
+        !audioBusy &&
+        audioSummary.total > 0
+    )
+  );
 
   function choosePlanBook(
     catalog: VocabularyBooksResponse,
@@ -192,6 +235,7 @@
     try {
       await loadBooks(null, null);
       await loadPlan(planBookId);
+      await loadAudioSummary(selectedBookId);
     } catch (error) {
       loadError =
         error instanceof Error ? error.message : "英语设置加载失败，请重试。";
@@ -237,11 +281,159 @@
     }
   }
 
+  function stopAudioPolling(): void {
+    if (audioPollTimer !== null) {
+      window.clearTimeout(audioPollTimer);
+      audioPollTimer = null;
+    }
+  }
+
+  function clearAudioState(): void {
+    stopAudioPolling();
+    audioRequest += 1;
+    audioSummary = null;
+    audioError = "";
+    audioFeedback = "";
+    audioStartingMode = null;
+    audioLoading = false;
+  }
+
+  function scheduleAudioPolling(
+    bookId: number,
+    request: number
+  ): void {
+    stopAudioPolling();
+    audioPollTimer = window.setTimeout(() => {
+      audioPollTimer = null;
+      void refreshAudioSummary(bookId, request);
+    }, 2_000);
+  }
+
+  async function refreshAudioSummary(
+    bookId: number,
+    request: number
+  ): Promise<void> {
+    try {
+      const nextSummary = await getBookAudioSummary(bookId);
+      if (request !== audioRequest || selectedBookId !== bookId) return;
+      audioSummary = nextSummary;
+      audioError = "";
+      const job = nextSummary.job;
+      if (job?.status === "queued" || job?.status === "running") {
+        scheduleAudioPolling(bookId, request);
+      } else {
+        stopAudioPolling();
+      }
+    } catch (error) {
+      if (request !== audioRequest || selectedBookId !== bookId) return;
+      stopAudioPolling();
+      audioError =
+        error instanceof Error ? error.message : "音频状态读取失败。";
+    }
+  }
+
+  async function loadAudioSummary(
+    bookId: number | null,
+    { silent = false }: { silent?: boolean } = {}
+  ): Promise<void> {
+    stopAudioPolling();
+    const request = ++audioRequest;
+    const book = books.find((entry) => entry.id === bookId) ?? null;
+    audioError = "";
+    audioFeedback = "";
+    if (!bookId || book?.kind !== "wordbook") {
+      audioSummary = null;
+      audioLoading = false;
+      return;
+    }
+
+    audioLoading = !silent;
+    try {
+      const nextSummary = await getBookAudioSummary(bookId);
+      if (request !== audioRequest || selectedBookId !== bookId) return;
+      audioSummary = nextSummary;
+      const job = nextSummary.job;
+      if (job?.status === "queued" || job?.status === "running") {
+        scheduleAudioPolling(bookId, request);
+      }
+    } catch (error) {
+      if (request !== audioRequest || selectedBookId !== bookId) return;
+      audioSummary = null;
+      audioError =
+        error instanceof Error ? error.message : "音频状态读取失败。";
+    } finally {
+      if (request === audioRequest) audioLoading = false;
+    }
+  }
+
+  function audioJobResult(job: VocabAudioJob): string {
+    if (job.status === "completed") {
+      return `${job.succeeded} 个词已完成，新的音频已生效。`;
+    }
+    if (job.status === "partial_failed") {
+      return `${job.succeeded} 个成功，${job.failed} 个未更新；原有音频已保留，可再次尝试。`;
+    }
+    if (job.status === "failed") {
+      return "本次音频生成没有完成，原有音频未受影响。";
+    }
+    return "";
+  }
+
+  async function startAudioJob(mode: VocabAudioJobMode): Promise<void> {
+    const book = selectedBook;
+    if (!book || book.kind !== "wordbook" || audioBusy) return;
+    audioStartingMode = mode;
+    audioError = "";
+    audioFeedback = "";
+    try {
+      const job = await startBookAudioJob(book.id, mode);
+      if (selectedBookId !== book.id) return;
+      if (audioSummary) {
+        audioSummary = { ...audioSummary, job };
+      }
+      audioFeedback =
+        mode === "missing"
+          ? "已开始补齐缺失音频，任务会在后台继续。"
+          : "已开始重新生成整本音频，任务会在后台继续。";
+      closeAudioConfirmDialog();
+      scheduleAudioPolling(book.id, audioRequest);
+    } catch (error) {
+      const status = (error as Error & { status?: number }).status;
+      audioError =
+        error instanceof Error ? error.message : "音频生成任务启动失败。";
+      if (status === 409) {
+        await loadAudioSummary(book.id, { silent: true });
+      }
+    } finally {
+      if (selectedBookId === book.id) audioStartingMode = null;
+    }
+  }
+
+  function openAudioConfirmDialog(): void {
+    if (!canRegenerateAudio) return;
+    if (!audioConfirmDialog?.open) audioConfirmDialog?.showModal();
+    void tick().then(() => audioConfirmCancelButton?.focus());
+  }
+
+  function closeAudioConfirmDialog(): void {
+    if (audioConfirmDialog?.open) audioConfirmDialog.close();
+  }
+
+  function handleAudioConfirmClose(): void {
+    audioRegenerateButton?.focus({ preventScroll: true });
+  }
+
+  function handleAudioConfirmCancel(event: Event): void {
+    event.preventDefault();
+    if (!audioStartingMode) closeAudioConfirmDialog();
+  }
+
   function selectBook(bookId: number): void {
     selectedBookId = bookId;
     importFeedback = null;
     importResult = null;
     importResultPage = 1;
+    void loadAudioSummary(bookId);
     closeBookMenu();
   }
 
@@ -390,6 +582,7 @@
       try {
         await loadBooks(saved.id, planBookId);
         selectedBookId = saved.id;
+        await loadAudioSummary(saved.id);
         if (isEditing && planBookId === saved.id) {
           await loadPlan(saved.id);
         }
@@ -472,6 +665,7 @@
     try {
       await loadBooks(null, planBookId === target.id ? null : planBookId);
       await loadPlan(planBookId);
+      await loadAudioSummary(selectedBookId);
       importResult = null;
       importResultPage = 1;
       importFeedback = {
@@ -579,6 +773,7 @@
     try {
       await loadBooks(book.id, planBookId);
       if (planBookId === book.id) await loadPlan(book.id);
+      await loadAudioSummary(book.id);
     } catch (error) {
       importFeedback = {
         kind: "error",
@@ -765,6 +960,11 @@
 
   onMount(() => {
     void loadPage();
+  });
+
+  onDestroy(() => {
+    stopAudioPolling();
+    audioRequest += 1;
   });
 </script>
 
@@ -1050,6 +1250,121 @@
                 </button>
               </div>
             </form>
+          {/if}
+
+          {#if selectedBook?.kind === "wordbook"}
+            <section
+              class="audio-panel"
+              aria-labelledby="book-audio-title"
+            >
+              <header class="audio-heading">
+                <div>
+                  <span class="panel-kicker">听写音频</span>
+                  <h3 id="book-audio-title">整本音频</h3>
+                </div>
+                {#if audioSummary}
+                  <strong class="audio-count">
+                    {audioSummary.ready} / {audioSummary.total}
+                  </strong>
+                {/if}
+              </header>
+
+              {#if audioLoading}
+                <p class="audio-note" role="status">正在读取音频状态…</p>
+              {:else if audioError}
+                <div class="audio-error" role="alert">
+                  <span>{audioError}</span>
+                  <button
+                    class="text-action"
+                    type="button"
+                    onclick={() =>
+                      void loadAudioSummary(selectedBookId, { silent: true })}
+                  >
+                    重试
+                  </button>
+                </div>
+              {:else if audioSummary}
+                <p class="audio-note">
+                  {#if !audioSummary.generationAvailable}
+                    当前环境未开启音频生成。
+                  {:else if audioSummary.total === 0}
+                    词书还没有单词，暂不能生成音频。
+                  {:else if audioSummary.missing > 0}
+                    已有 {audioSummary.ready} 个词可听，
+                    {audioSummary.missing} 个词缺少音频。
+                  {:else}
+                    整本 {audioSummary.total} 个词都已准备音频。
+                  {/if}
+                </p>
+
+                {#if audioJobActive && audioJob}
+                  <div class="audio-progress" aria-live="polite">
+                    <div class="audio-progress-copy">
+                      <span>正在生成整本音频</span>
+                      <span>{audioJob.processed} / {audioJob.total}</span>
+                    </div>
+                    <div
+                      class="audio-progress-track"
+                      role="progressbar"
+                      aria-label="整本音频生成进度"
+                      aria-valuemin="0"
+                      aria-valuemax={audioJob.total}
+                      aria-valuenow={audioJob.processed}
+                    >
+                      <span
+                        style={`width: ${Math.round(
+                          (audioJob.processed / Math.max(1, audioJob.total)) *
+                            100
+                        )}%`}
+                      ></span>
+                    </div>
+                    <p>任务会在后台继续，可以先离开此页面。</p>
+                  </div>
+                {:else if audioJob}
+                  <p
+                    class="audio-result"
+                    class:is-error={audioJob.status === "failed"}
+                    role="status"
+                  >
+                    {audioJobResult(audioJob)}
+                  </p>
+                {/if}
+
+                {#if audioFeedback}
+                  <p class="audio-result" role="status">{audioFeedback}</p>
+                {/if}
+
+                <div class="audio-actions">
+                  <button
+                    class="primary-button compact-button"
+                    type="button"
+                    disabled={!canGenerateMissingAudio}
+                    onclick={() => void startAudioJob("missing")}
+                  >
+                    {audioStartingMode === "missing"
+                      ? "正在启动…"
+                      : "生成整本缺失音频"}
+                  </button>
+                  <button
+                    class="secondary-button compact-button"
+                    type="button"
+                    bind:this={audioRegenerateButton}
+                    disabled={!canRegenerateAudio}
+                    onclick={openAudioConfirmDialog}
+                  >
+                    {audioStartingMode === "all"
+                      ? "正在启动…"
+                      : "重新生成整本音频"}
+                  </button>
+                </div>
+              {/if}
+            </section>
+          {:else if selectedBook}
+            <div class="audio-panel is-readonly">
+              <p class="audio-note">
+                教材音频由平台统一维护，无需在家庭词书中生成。
+              </p>
+            </div>
           {/if}
 
           {#if importFeedback}
@@ -1528,6 +1843,55 @@
       </button>
     </footer>
   {/if}
+</dialog>
+
+<dialog
+  class="audio-dialog"
+  bind:this={audioConfirmDialog}
+  aria-labelledby="audio-confirm-title"
+  onclose={handleAudioConfirmClose}
+  oncancel={handleAudioConfirmCancel}
+>
+  <div class="dialog-heading">
+    <div>
+      <span class="panel-kicker">整本重新生成</span>
+      <h2
+        id="audio-confirm-title"
+        tabindex="-1"
+        bind:this={audioConfirmHeading}
+      >
+        重新生成整本音频？
+      </h2>
+    </div>
+  </div>
+  <div class="dialog-body">
+    <p class="delete-warning">
+      将为《{selectedBook?.name ?? "当前词书"}》的
+      {audioSummary?.total ?? 0} 个词重新合成听写音频。
+    </p>
+    <p class="audio-dialog-note">
+      生成在后台进行，不会改动单词和学习记录；完成后新的播放请求会使用新音频。
+    </p>
+  </div>
+  <footer class="dialog-actions">
+    <button
+      class="secondary-button"
+      type="button"
+      bind:this={audioConfirmCancelButton}
+      disabled={audioStartingMode === "all"}
+      onclick={closeAudioConfirmDialog}
+    >
+      取消
+    </button>
+    <button
+      class="primary-button"
+      type="button"
+      disabled={audioStartingMode === "all"}
+      onclick={() => void startAudioJob("all")}
+    >
+      {audioStartingMode === "all" ? "正在启动…" : "确认重新生成"}
+    </button>
+  </footer>
 </dialog>
 
 <style>
@@ -2054,6 +2418,119 @@
     margin-left: auto;
   }
 
+  .audio-panel {
+    display: grid;
+    gap: 10px;
+    margin-top: 16px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-deep);
+  }
+
+  .audio-panel.is-readonly {
+    margin-top: 12px;
+  }
+
+  .audio-heading {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .audio-heading h3 {
+    margin: 2px 0 0;
+    font-size: 0.98rem;
+  }
+
+  .audio-count {
+    flex: none;
+    padding: 4px 9px;
+    border-radius: var(--radius-pill);
+    color: var(--english-ink);
+    background: var(--english-pale);
+    font-size: 0.74rem;
+  }
+
+  .audio-note {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.8rem;
+    line-height: 1.55;
+  }
+
+  .audio-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: var(--radius-sm);
+    color: var(--english-ink);
+    background: var(--error-pale);
+    font-size: 0.78rem;
+  }
+
+  .audio-progress {
+    display: grid;
+    gap: 8px;
+    padding: 11px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+  }
+
+  .audio-progress-copy {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.78rem;
+    font-weight: 750;
+  }
+
+  .audio-progress-track {
+    height: 8px;
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--paper-deep);
+  }
+
+  .audio-progress-track > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--english);
+    transition: width 180ms ease;
+  }
+
+  .audio-progress p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.74rem;
+  }
+
+  .audio-result {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    color: var(--success-ink);
+    background: var(--success-pale);
+    font-size: 0.78rem;
+  }
+
+  .audio-result.is-error {
+    color: var(--english-ink);
+    background: var(--error-pale);
+  }
+
+  .audio-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   .feedback {
     margin: 12px 0 0;
     padding: 9px 11px;
@@ -2406,7 +2883,8 @@
   }
 
   .wordbook-dialog,
-  .delete-dialog {
+  .delete-dialog,
+  .audio-dialog {
     width: min(calc(100% - 28px), 560px);
     max-height: calc(100dvh - 32px);
     overflow-y: auto;
@@ -2419,7 +2897,8 @@
   }
 
   .wordbook-dialog::backdrop,
-  .delete-dialog::backdrop {
+  .delete-dialog::backdrop,
+  .audio-dialog::backdrop {
     background: color-mix(in srgb, var(--ink) 26%, transparent);
   }
 
@@ -2483,6 +2962,13 @@
     font-size: 0.82rem;
   }
 
+  .audio-dialog-note {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.8rem;
+    line-height: 1.55;
+  }
+
   @media (max-width: 900px) {
     .parent-layout {
       grid-template-columns: 1fr;
@@ -2544,6 +3030,14 @@
     .import-actions .primary-button {
       width: 100%;
       margin-left: 0;
+    }
+
+    .audio-actions {
+      flex-direction: column;
+    }
+
+    .audio-actions button {
+      width: 100%;
     }
 
     .file-name {

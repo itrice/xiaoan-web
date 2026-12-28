@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { api } from "../api";
+  import { api, apiBinary } from "../api";
   import {
     dictationAutoWaitSeconds,
     normalizeDictationAutoWaitSeconds
@@ -23,6 +23,7 @@
     englishAudioHash,
     englishAudioUrl,
     loadVocabAudioManifest,
+    vocabAudioApiPath,
     type VocabAudioManifest
   } from "../vocab-audio";
   import {
@@ -58,6 +59,26 @@
     resume(): void;
     cancel(): void;
   };
+  type AudioCacheEntry = {
+    key: string;
+    url: string;
+    objectUrl: string | null;
+    audio: HTMLAudioElement;
+  };
+  type RawAudioLookup =
+    | { ok: true; url: string }
+    | {
+        ok: false;
+        reason: "missing" | "unavailable" | "cancelled";
+        message?: string;
+      };
+  type AudioLookup =
+    | { ok: true; key: string; url: string }
+    | {
+        ok: false;
+        reason: "missing" | "unavailable" | "cancelled";
+        message?: string;
+      };
 
   interface VocabSettings {
     englishAutoWaitSeconds?: number;
@@ -143,6 +164,9 @@
   let pageSize = $state(10);
   let mode = $state<ViewMode>("new");
   let reviewStatus = $state<ReviewStatus>("active");
+  let audioTextbookId = $derived(
+    plan?.textbookId ?? settings?.textbooks[subject] ?? null
+  );
   let todayPage = $state(1);
   let reviewPage = $state(1);
   let itemsByStatus = $state<Record<ReviewStatus, WordItem[]>>({
@@ -174,7 +198,12 @@
   let requestId = 0;
   let speechToken = 0;
   let activePlayback: ActivePlayback | null = null;
-  const preloadedAudio = new Map<string, HTMLAudioElement>();
+  const preloadedAudio = new Map<string, AudioCacheEntry>();
+  const pendingAudioLookups = new Map<
+    string,
+    { epoch: number; promise: Promise<RawAudioLookup> }
+  >();
+  let audioCacheEpoch = 0;
   const MAX_PRELOADED_AUDIO = 4;
   const GRADING_ADVANCE_GUARD_MS = 250;
   let gradingAdvanceLockedUntil = 0;
@@ -266,27 +295,161 @@
       : englishAudioUrl(hash);
   }
 
-  async function playPrebuiltAudio(
+  function audioCacheKey(text: string): string {
+    const normalized =
+      subject === "english" ? text.trim().toLowerCase() : text.trim();
+    return `${subject}:${normalized}`;
+  }
+
+  function isNotFoundError(error: unknown): boolean {
+    return Boolean(
+      error &&
+        typeof error === "object" &&
+        "status" in error &&
+        Number((error as { status?: unknown }).status) === 404
+    );
+  }
+
+  async function resolveRawAudio(
     text: string,
-    token: number
-  ): Promise<PlaybackResult | null> {
-    let manifest;
+    epoch: number
+  ): Promise<RawAudioLookup> {
+    try {
+      const response = await apiBinary(
+        vocabAudioApiPath(subject, text, "mp3", audioTextbookId)
+      );
+      const blob = await response.blob();
+      if (epoch !== audioCacheEpoch) {
+        return { ok: false, reason: "cancelled" };
+      }
+      return {
+        ok: true,
+        url: URL.createObjectURL(blob)
+      };
+    } catch (error) {
+      if (!isNotFoundError(error)) {
+        return {
+          ok: false,
+          reason: "unavailable",
+          message: "语音加载失败，请重试。"
+        };
+      }
+    }
+
+    let manifest: VocabAudioManifest;
     try {
       manifest = await loadVocabAudioManifest();
     } catch {
-      return null;
+      return {
+        ok: false,
+        reason: "unavailable",
+        message: copy.audioManifestUnavailable
+      };
     }
-    if (token !== speechToken) return { ok: false, cancelled: true };
-
+    if (epoch !== audioCacheEpoch) {
+      return { ok: false, reason: "cancelled" };
+    }
     const hash = audioHash(manifest, text);
-    if (!hash) return null;
-    const url = audioUrl(hash);
-    let audio = preloadedAudio.get(url);
-    if (!audio) {
-      audio = new Audio(url);
-      audio.preload = "auto";
-      preloadedAudio.set(url, audio);
+    if (!hash) {
+      return {
+        ok: false,
+        reason: "missing",
+        message: copy.audioNotPrepared
+      };
     }
+    return { ok: true, url: audioUrl(hash) };
+  }
+
+  function disposeAudioEntry(entry: AudioCacheEntry): void {
+    entry.audio.pause();
+    entry.audio.removeAttribute("src");
+    entry.audio.load();
+    if (entry.objectUrl) {
+      URL.revokeObjectURL(entry.objectUrl);
+    }
+  }
+
+  function storeAudioEntry(
+    key: string,
+    url: string,
+    objectUrl: string | null
+  ): AudioCacheEntry {
+    const existing = preloadedAudio.get(key);
+    if (existing) {
+      if (objectUrl && objectUrl !== existing.objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+      return existing;
+    }
+    const audio = new Audio(url);
+    audio.preload = "auto";
+    const entry: AudioCacheEntry = { key, url, objectUrl, audio };
+    preloadedAudio.set(key, entry);
+    audio.load();
+    while (preloadedAudio.size > MAX_PRELOADED_AUDIO) {
+      const oldestKey = preloadedAudio.keys().next().value;
+      if (!oldestKey) break;
+      const oldest = preloadedAudio.get(oldestKey);
+      if (oldest) disposeAudioEntry(oldest);
+      preloadedAudio.delete(oldestKey);
+    }
+    return entry;
+  }
+
+  async function resolvePlayableAudio(text: string): Promise<AudioLookup> {
+    const key = audioCacheKey(text);
+    const cached = preloadedAudio.get(key);
+    if (cached) return { ok: true, key, url: cached.url };
+
+    const epoch = audioCacheEpoch;
+    let pending = pendingAudioLookups.get(key);
+    if (!pending || pending.epoch !== epoch) {
+      const promise = resolveRawAudio(text, epoch);
+      pending = { epoch, promise };
+      pendingAudioLookups.set(key, pending);
+      void promise.finally(() => {
+        const current = pendingAudioLookups.get(key);
+        if (current?.promise === promise) {
+          pendingAudioLookups.delete(key);
+        }
+      });
+    }
+
+    const resolved = await pending.promise;
+    if (!resolved.ok) return resolved;
+    if (epoch !== audioCacheEpoch) {
+      if (resolved.url.startsWith("blob:")) {
+        URL.revokeObjectURL(resolved.url);
+      }
+      return { ok: false, reason: "cancelled" };
+    }
+    const objectUrl = resolved.url.startsWith("blob:")
+      ? resolved.url
+      : null;
+    const entry = storeAudioEntry(key, resolved.url, objectUrl);
+    return { ok: true, key, url: entry.url };
+  }
+
+  async function playPrebuiltAudio(
+    text: string,
+    token: number
+  ): Promise<PlaybackResult> {
+    const lookup = await resolvePlayableAudio(text);
+    if (token !== speechToken) return { ok: false, cancelled: true };
+    if (!lookup.ok) {
+      if (lookup.reason === "cancelled") {
+        return { ok: false, cancelled: true };
+      }
+      return {
+        ok: false,
+        message: lookup.message || "语音加载失败，请重试。"
+      };
+    }
+    const entry = preloadedAudio.get(lookup.key);
+    if (!entry) {
+      return { ok: false, message: "语音加载失败，请重试。" };
+    }
+    const audio = entry.audio;
 
     try {
       audio.currentTime = 0;
@@ -312,16 +475,6 @@
       return { ok: false, message: copy.currentAudioMissing };
     }
     const token = ++speechToken;
-    let manifest: VocabAudioManifest;
-    try {
-      manifest = await loadVocabAudioManifest();
-    } catch {
-      return { ok: false, message: copy.audioManifestUnavailable };
-    }
-    if (token !== speechToken) return { ok: false, cancelled: true };
-    if (!audioHash(manifest, text)) {
-      return { ok: false, message: copy.audioNotPrepared };
-    }
 
     const outcome = await runDoubleRead({
       rounds,
@@ -332,8 +485,7 @@
         playbackState = "speaking";
         countdownSeconds = null;
         const result = await playPrebuiltAudio(text, token);
-        if (result) return result;
-        return { ok: false, message: "预生成语音播放失败，请重试。" };
+        return result;
       },
       waitGap: async (milliseconds) => {
         if (token !== speechToken) return false;
@@ -366,42 +518,23 @@
     items: readonly GradingItem[],
     startIndex: number
   ): Promise<void> {
-    let manifest;
-    try {
-      manifest = await loadVocabAudioManifest();
-    } catch {
-      return;
-    }
-    for (const item of items.slice(
+    const upcoming = items.slice(
       startIndex,
       startIndex + MAX_PRELOADED_AUDIO
-    )) {
-      const text = currentAnswerText(item);
-      const hash = audioHash(manifest, text);
-      if (!hash) continue;
-      const url = audioUrl(hash);
-      if (preloadedAudio.has(url)) continue;
-      const audio = new Audio(url);
-      audio.preload = "auto";
-      preloadedAudio.set(url, audio);
-      audio.load();
-    }
-    while (preloadedAudio.size > MAX_PRELOADED_AUDIO) {
-      const oldestUrl = preloadedAudio.keys().next().value;
-      if (!oldestUrl) break;
-      const oldest = preloadedAudio.get(oldestUrl);
-      oldest?.pause();
-      oldest?.removeAttribute("src");
-      oldest?.load();
-      preloadedAudio.delete(oldestUrl);
-    }
+    );
+    await Promise.allSettled(
+      upcoming
+        .map((item) => currentAnswerText(item))
+        .filter(Boolean)
+        .map((text) => resolvePlayableAudio(text))
+    );
   }
 
   function clearPreloadedAudio(): void {
-    for (const audio of preloadedAudio.values()) {
-      audio.pause();
-      audio.removeAttribute("src");
-      audio.load();
+    audioCacheEpoch += 1;
+    pendingAudioLookups.clear();
+    for (const entry of preloadedAudio.values()) {
+      disposeAudioEntry(entry);
     }
     preloadedAudio.clear();
   }
@@ -1025,7 +1158,6 @@
     };
     updatePageSize();
     media.addEventListener("change", updatePageSize);
-    void loadVocabAudioManifest().catch(() => undefined);
     const stopWhenHidden = () => {
       if (document.visibilityState === "hidden") {
         if (playbackMode === "auto" && phase === "dictation") {
