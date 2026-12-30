@@ -234,6 +234,241 @@ export interface LearningWeeklyReport {
   legacy?: LegacyWeeklyReport;
 }
 
+export type LegacyReportType = "daily" | "weekly";
+export type LegacyReportSnapshotStatus = "available" | "unavailable";
+
+export interface LegacyReportListItem {
+  reportType: LegacyReportType;
+  periodKey: string;
+  createdAt: string;
+  textbookLabel: string | null;
+  snapshotStatus: LegacyReportSnapshotStatus;
+}
+
+export interface LegacyReportList {
+  schemaVersion: 1;
+  childId: string;
+  generatedAt: string;
+  count: number;
+  reports: LegacyReportListItem[];
+}
+
+export interface LegacyReportTextbookScope {
+  label: string | null;
+  grade: number | null;
+  semester: string | null;
+  note: string;
+}
+
+export interface LegacyReportSummary {
+  headline: string;
+  sentences: string[];
+  nextStep: string | null;
+}
+
+export interface LegacyReportTotals {
+  mistakes: number;
+  activeMistakes: number;
+  masteredMistakes: number;
+  relearningMistakes: number;
+  attempts: number;
+  correctAttempts: number;
+  partialAttempts: number;
+  incorrectAttempts: number;
+  independentCorrectAttempts: number;
+  hintDependentCorrectAttempts: number;
+  hints: number;
+}
+
+export interface LegacyReportRates {
+  accuracy: number | null;
+  independentCorrectRate: number | null;
+  hintDependencyRate: number | null;
+  independentAnswerRate: number | null;
+}
+
+export interface LegacyReportKnowledgePoint {
+  knowledgePoint: string;
+  unit: string | null;
+  unitTitle: string | null;
+  teachingUnitNo: number | null;
+  unitMatched: boolean;
+  mistakes: number;
+  activeMistakes: number;
+  masteredMistakes: number;
+  relearningMistakes: number;
+  attempts: number;
+  correctAttempts: number;
+  independentCorrectAttempts: number;
+  hintDependentAttempts: number;
+  hints: number;
+  mastery: number | null;
+}
+
+export interface LegacyReportMasteryChange {
+  knowledgePoint: string;
+  previousStatus: string | null;
+  nextStatus: string | null;
+  outcome: string | null;
+  independent: boolean | null;
+  createdAt: string | null;
+}
+
+export interface LegacyReport {
+  reportType: LegacyReportType;
+  periodKey: string;
+  createdAt: string;
+  snapshotStatus: LegacyReportSnapshotStatus;
+  textbookScope: LegacyReportTextbookScope;
+  unavailableReason?: "snapshot_payload_unavailable";
+  period?: {
+    from: string | null;
+    to: string | null;
+  };
+  hasData?: boolean;
+  insufficientData?: boolean;
+  dueCount?: number | null;
+  summary?: LegacyReportSummary;
+  totals?: LegacyReportTotals;
+  rates?: LegacyReportRates;
+  knowledgePoints?: LegacyReportKnowledgePoint[];
+  masteryChanges?: {
+    toMastered: number;
+    toRelearning: number;
+    items: LegacyReportMasteryChange[];
+  };
+  limitations?: string[];
+}
+
+export interface LegacyReportDetail {
+  schemaVersion: 1;
+  childId: string;
+  generatedAt: string;
+  report: LegacyReport;
+}
+
+export type DailyLearningSubject = LearningSubject;
+export type DailyLearningResult = "correct" | "incorrect" | "unchecked";
+export type DailyLearningSnapshotStatus = "available" | "unavailable";
+
+export interface DailyLearningAsset {
+  assetRef: string;
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+  altText: string;
+}
+
+export interface DailyLearningBlock {
+  type: "text" | "formula" | "choice";
+  text?: string;
+  formula?: string;
+  label?: string;
+}
+
+export interface DailyMathLearningItem {
+  type: "math";
+  blocks: DailyLearningBlock[];
+  knowledgePoint: string;
+  assets: DailyLearningAsset[];
+}
+
+export interface DailyDictationLearningItem {
+  type: "dictation";
+  display: string;
+  clue: string;
+  phonetic: string;
+  meaning: string;
+  term: string;
+  sourceLabel?: string;
+}
+
+export type DailyLearningItem =
+  | DailyMathLearningItem
+  | DailyDictationLearningItem
+  | null;
+
+export interface DailyLearningCorrection {
+  correctionId: string;
+  correctedResult: "correct" | "incorrect";
+  reason: string;
+  actorType: string;
+  actorId: number | null;
+  createdAt: string;
+}
+
+export interface DailyLearningRecord {
+  recordId: string;
+  item: DailyLearningItem;
+  snapshotStatus: DailyLearningSnapshotStatus;
+  subject: DailyLearningSubject;
+  learningDate: string;
+  taskStage: string;
+  taskSource: string | null;
+  taskKind: string | null;
+  learningPhase: string | null;
+  knowledgePoint: string | null;
+  result: DailyLearningResult;
+  verification: string | null;
+  answerMode: string;
+  capturedAnswer: string | null;
+  errorCategory: string | null;
+  hintUsed: boolean;
+  hintLevel: number;
+  answerRevealed: boolean;
+  assistance: string;
+  operatorRole: string | null;
+  submittedAt: string;
+  timeZone: string;
+  correctionCount: number;
+  corrections?: DailyLearningCorrection[];
+}
+
+export interface DailyLearningSession {
+  sessionId: string;
+  kind: string;
+  source: string;
+  title: string;
+  completedAt: string | null;
+  firstSubmittedAt: string;
+  lastSubmittedAt: string;
+  records: DailyLearningRecord[];
+}
+
+export interface DailyLearningSection {
+  subject: DailyLearningSubject;
+  sessions: DailyLearningSession[];
+}
+
+export interface DailyLearningList {
+  schemaVersion: 1;
+  childId: string;
+  date: string;
+  timeZone: string;
+  generatedAt: string;
+  summary: {
+    sessionCount: number;
+    recordCount: number;
+    subjects: Array<{
+      subject: DailyLearningSubject;
+      correct: number;
+      incorrect: number;
+      unchecked: number;
+    }>;
+  };
+  sections: DailyLearningSection[];
+  page: {
+    limit: number;
+    nextCursor: string | null;
+    hasMore: boolean;
+  };
+}
+
+export interface DailyLearningRecordDetail {
+  schemaVersion: 1;
+  childId: string;
+  generatedAt: string;
+  record: DailyLearningRecord;
+}
+
 export interface LearningEventInput {
   eventId: string;
   kind:
@@ -385,4 +620,85 @@ export async function getLearningWeeklyReport(
   return api<LearningWeeklyReport>(
     `/learning/v2/reports/weekly?to=${encodeURIComponent(date)}`
   );
+}
+
+export async function getLegacyReportHistory(
+  signal?: AbortSignal
+): Promise<LegacyReportList> {
+  return api<LegacyReportList>("/learning/v2/reports/history", {
+    cache: "no-store",
+    signal
+  });
+}
+
+export async function getLegacyReportDetail(
+  reportType: LegacyReportType,
+  periodKey: string,
+  signal?: AbortSignal
+): Promise<LegacyReportDetail> {
+  return api<LegacyReportDetail>(
+    `/learning/v2/reports/history/${encodeURIComponent(reportType)}` +
+      `/${encodeURIComponent(periodKey)}`,
+    {
+      cache: "no-store",
+      signal
+    }
+  );
+}
+
+export async function getChildDailyLearning(
+  childId: number,
+  options: {
+    date?: string;
+    subject?: DailyLearningSubject;
+    cursor?: string;
+    limit?: number;
+    signal?: AbortSignal;
+  } = {}
+): Promise<DailyLearningList> {
+  const query = new URLSearchParams();
+  if (options.date) query.set("date", options.date);
+  if (options.subject) query.set("subject", options.subject);
+  if (options.cursor) query.set("cursor", options.cursor);
+  if (options.limit) query.set("limit", String(options.limit));
+  const queryString = query.toString();
+  const suffix = queryString ? `?${queryString}` : "";
+  return api<DailyLearningList>(
+    `/parent/children/${encodeURIComponent(String(childId))}/daily-learning${suffix}`,
+    {
+      cache: "no-store",
+      signal: options.signal
+    }
+  );
+}
+
+export async function getChildDailyLearningRecord(
+  childId: number,
+  recordId: string,
+  signal?: AbortSignal
+): Promise<DailyLearningRecordDetail> {
+  return api<DailyLearningRecordDetail>(
+    `/parent/children/${encodeURIComponent(String(childId))}` +
+      `/daily-learning/records/${encodeURIComponent(recordId)}`,
+    {
+      cache: "no-store",
+      signal
+    }
+  );
+}
+
+export async function fetchChildDailyLearningAsset(
+  childId: number,
+  assetRef: string,
+  signal?: AbortSignal
+): Promise<Blob> {
+  const response = await apiBinary(
+    `/parent/children/${encodeURIComponent(String(childId))}` +
+      `/daily-learning/assets/${encodeURIComponent(assetRef)}`,
+    {
+      cache: "no-store",
+      signal
+    }
+  );
+  return response.blob();
 }
