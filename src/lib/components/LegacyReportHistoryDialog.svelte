@@ -224,6 +224,7 @@
         if (!element.open) element.showModal();
         if (target?.reportType && target.periodKey) {
           showDetail(target);
+          if (!listLoaded && !listLoading) void loadList();
         } else {
           showList();
         }
