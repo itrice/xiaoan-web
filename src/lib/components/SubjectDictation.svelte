@@ -9,6 +9,10 @@
     createPausableAudio,
     createPausableWait
   } from "../dictation-pause";
+  import {
+    isDictationEditableTarget,
+    resolveDictationKeyboardAction
+  } from "../dictation-keyboard";
   import { runDoubleRead } from "../dictation-cycle";
   import {
     hasUnheardDictationItems,
@@ -187,6 +191,7 @@
   let playbackState = $state<PlaybackState>("idle");
   let readStage = $state<ReadStage>("idle");
   let autoPaused = $state(false);
+  let manualPaused = $state(false);
   let playbackNotice = $state("");
   let countdownSeconds = $state<number | null>(null);
   let showUnfinishedSubmitConfirm = $state(false);
@@ -237,7 +242,7 @@
       return `${countdownSeconds ?? 0} 秒后进入下一词`;
     }
     if (playbackState === "paused") {
-      return "自动播放已暂停";
+      return playbackMode === "auto" ? "自动播放已暂停" : "播放已暂停";
     }
     return "";
   });
@@ -512,6 +517,7 @@
     playback?.cancel();
     countdownSeconds = null;
     readStage = "idle";
+    manualPaused = false;
   }
 
   async function preloadUpcomingAudio(
@@ -733,6 +739,66 @@
     cancelPlayback();
     playbackState = "idle";
     await runAutoPlayback();
+  }
+
+  function pauseManualPlayback(): void {
+    if (
+      phase !== "dictation" ||
+      playbackMode !== "manual" ||
+      manualPaused ||
+      flowCompleted ||
+      (playbackState !== "speaking" && playbackState !== "waiting")
+    ) {
+      return;
+    }
+    if (activePlayback) {
+      activePlayback.pause();
+    } else {
+      // 音频仍在加载时先取消当前播放，恢复后再重新开始当前词。
+      cancelPlayback();
+    }
+    manualPaused = true;
+    playbackState = "paused";
+    playbackNotice = "";
+  }
+
+  async function resumeManualPlayback(): Promise<void> {
+    if (
+      phase !== "dictation" ||
+      playbackMode !== "manual" ||
+      !manualPaused ||
+      flowCompleted
+    ) {
+      return;
+    }
+    manualPaused = false;
+    playbackNotice = "";
+    if (activePlayback?.paused) {
+      playbackState =
+        activePlayback.kind === "audio" ? "speaking" : "waiting";
+      activePlayback.resume();
+      return;
+    }
+    cancelPlayback();
+    playbackState = "idle";
+    await speakCurrentOnce();
+  }
+
+  function toggleDictationPlayback(): void {
+    if (phase !== "dictation" || flowCompleted) return;
+    if (playbackMode === "auto") {
+      if (autoPaused) {
+        void resumeAutoPlayback();
+      } else {
+        pauseAutoPlayback();
+      }
+      return;
+    }
+    if (manualPaused) {
+      void resumeManualPlayback();
+      return;
+    }
+    pauseManualPlayback();
   }
 
   async function handleReadCurrent(): Promise<void> {
@@ -1043,6 +1109,33 @@
     await moveDictation(1);
   }
 
+  function handleDictationKeydown(event: KeyboardEvent): void {
+    if (
+      subject !== "english" ||
+      phase !== "dictation" ||
+      busy ||
+      flowCompleted ||
+      showExitConfirm ||
+      showUnfinishedSubmitConfirm ||
+      !currentGrading ||
+      isDictationEditableTarget(event.target)
+    ) {
+      return;
+    }
+    const action = resolveDictationKeyboardAction(event);
+    if (!action) return;
+    event.preventDefault();
+    if (action === "previous") {
+      void moveDictation(-1);
+      return;
+    }
+    if (action === "next") {
+      void moveDictation(1);
+      return;
+    }
+    toggleDictationPlayback();
+  }
+
   async function submitDictation() {
     if (busy || phase !== "grading") return;
     const prepared = prepareDictationReviews(grading, heardIndexes);
@@ -1169,10 +1262,12 @@
       }
     };
     document.addEventListener("visibilitychange", stopWhenHidden);
+    window.addEventListener("keydown", handleDictationKeydown);
     loadPage();
     return () => {
       media.removeEventListener("change", updatePageSize);
       document.removeEventListener("visibilitychange", stopWhenHidden);
+      window.removeEventListener("keydown", handleDictationKeydown);
       cancelPlayback();
       clearPreloadedAudio();
     };
