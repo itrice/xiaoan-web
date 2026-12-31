@@ -32,12 +32,13 @@ test("学生端数学入口形成可返回的完整导航", () => {
   assert.match(practice, /view\.mathFlow\.reviewPlan/);
 });
 
-test("家长中心提供孩子、设备、进度、周报和扫码确认页面", () => {
+test("家长中心提供孩子、设备、进度、每日学习、周报和扫码确认页面", () => {
   const parent = read("src/routes/parent/+page.svelte");
   for (const href of [
     "/parent/children",
     "/parent/devices",
     "/parent/progress",
+    "/parent/daily",
     "/parent/weekly"
   ]) {
     assert.ok(parent.includes(`href="${href}"`), href);
@@ -49,7 +50,18 @@ test("家长中心提供孩子、设备、进度、周报和扫码确认页面",
   const pair = read("src/routes/pair/+page.svelte");
   assert.match(pair, /approvePairingClaim/);
   assert.match(pair, /page\.url\.searchParams\.get\("claim"\)/);
+  const devices = read("src/routes/parent/devices/+page.svelte");
+  assert.match(
+    devices,
+    /nextDevices\.filter\(\(device\) => device\.status === "active"\)/
+  );
+  assert.doesNotMatch(devices, /device\.status === "revoked"/);
+  assert.doesNotMatch(devices, /class:revoked|status\.revoked|已吊销/);
+  assert.match(devices, /旧绑定完成吊销后[\s\S]*可重新扫码/);
   const weekly = read("src/routes/parent/weekly/+page.svelte");
   assert.match(weekly, /report\.parentAction/);
   assert.match(weekly, /stableKnowledgePoints/);
+  assert.match(weekly, /LegacyReportHistoryDialog/);
+  const progress = read("src/routes/parent/progress/+page.svelte");
+  assert.match(progress, /LegacyReportHistoryDialog/);
 });

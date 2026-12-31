@@ -2,8 +2,10 @@
   import { onMount } from "svelte";
   import {
     getLearningWeeklyReport,
+    type LegacyReportType,
     type LearningWeeklyReport
   } from "../../../lib/learning-api";
+  import LegacyReportHistoryDialog from "../../../lib/components/LegacyReportHistoryDialog.svelte";
 
   function todayKey() {
     const parts = new Intl.DateTimeFormat("en-CA", {
@@ -38,6 +40,31 @@
   let report = $state<LearningWeeklyReport | null>(null);
   let loading = $state(true);
   let errorMessage = $state("");
+  let historyOpen = $state(false);
+  let historyTarget = $state<{
+    reportType: LegacyReportType;
+    periodKey: string;
+  } | null>(null);
+
+  function openLegacyReport(item: { reportType: string; periodKey: string }) {
+    const reportType: LegacyReportType | null =
+      item.reportType === "weekly"
+        ? "weekly"
+        : item.reportType === "daily"
+          ? "daily"
+          : null;
+    if (!reportType) return;
+    historyTarget = {
+      reportType,
+      periodKey: item.periodKey
+    };
+    historyOpen = true;
+  }
+
+  function closeLegacyReport() {
+    historyOpen = false;
+    historyTarget = null;
+  }
 
   async function load() {
     if (!selectedEnd) return;
@@ -168,7 +195,14 @@
           </p>
           <div class="legacy-report-list">
             {#each report.legacy.items.slice(0, 8) as item}
-              <span>{item.reportType === "weekly" ? "周报" : "日报"} · {item.periodKey}</span>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onclick={() => openLegacyReport(item)}
+              >
+                <span>{item.reportType === "weekly" ? "周报" : "日报"} · {item.periodKey}</span>
+                <small>查看快照 →</small>
+              </button>
             {/each}
           </div>
           <a class="primary-button" href="/practice?kind=math&subject=math">开始数学诊断</a>
@@ -183,6 +217,12 @@
     {/if}
   {/if}
 </section>
+
+<LegacyReportHistoryDialog
+  open={historyOpen}
+  initialReport={historyTarget}
+  onClose={closeLegacyReport}
+/>
 
 <style>
   .parent-page { display: grid; gap: 18px; }
@@ -232,7 +272,9 @@
   .empty-card h2, .empty-card p { margin: 0; }
   .legacy-weekly { background: #fffaf1; border-color: #e4d4b8; }
   .legacy-report-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  .legacy-report-list span { padding: 5px 9px; border: 1px solid #eadcc5; border-radius: 999px; color: #775013; background: #fff; font-size: 0.76rem; }
+  .legacy-report-list button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid #eadcc5; border-radius: 999px; color: #775013; background: #fff; cursor: pointer; font: inherit; font-size: 0.76rem; }
+  .legacy-report-list button:hover { border-color: #d7b777; background: #fffdf8; }
+  .legacy-report-list small { color: #9a5c16; font-size: 0.65rem; font-weight: 800; }
   @media (max-width: 780px) {
     .page-heading { align-items: flex-start; flex-direction: column; }
     .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

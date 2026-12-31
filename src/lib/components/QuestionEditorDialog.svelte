@@ -623,7 +623,7 @@
 </script>
 
 <div class="editor-backdrop" role="presentation">
-  <section
+  <div
     class="editor-dialog"
     role="dialog"
     aria-modal="true"
@@ -1062,7 +1062,7 @@
         </button>
       {/if}
     </footer>
-  </section>
+  </div>
 </div>
 
 <style>

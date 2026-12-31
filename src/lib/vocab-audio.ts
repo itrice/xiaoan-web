@@ -75,6 +75,23 @@ export function englishAudioUrl(hash: string): string {
   return `/vocab-audio/en/${encodeURIComponent(hash)}.mp3`;
 }
 
+export function vocabAudioApiPath(
+  subject: "chinese" | "english",
+  term: string,
+  format: "mp3" | "ogg" = "mp3",
+  textbookId: number | null = null
+): string {
+  const params = new URLSearchParams({
+    subject,
+    term,
+    format
+  });
+  if (Number.isInteger(textbookId) && Number(textbookId) > 0) {
+    params.set("textbookId", String(textbookId));
+  }
+  return `/vocab/audio?${params.toString()}`;
+}
+
 export function resetVocabAudioManifestCache(): void {
   manifestPromise = null;
 }

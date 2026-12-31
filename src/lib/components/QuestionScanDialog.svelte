@@ -1482,7 +1482,7 @@
 {/snippet}
 
 <div class="scan-backdrop" role="presentation">
-  <section class="scan-dialog" role="dialog" aria-modal="true" aria-labelledby="scan-title">
+  <div class="scan-dialog" role="dialog" aria-modal="true" aria-labelledby="scan-title">
     <header class="scan-head">
       <div>
         <p class="scan-kicker">拍照录入{subject ? ` · ${subjectLabel(subject)}` : ""}</p>
@@ -2421,7 +2421,7 @@
         {/if}
       </footer>
     {/if}
-  </section>
+  </div>
 </div>
 
 {#if cropAttachment}

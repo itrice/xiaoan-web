@@ -136,6 +136,11 @@
       <span><small>证据</small><strong>学习进度</strong><em>知识缺口、掌握阶段与复习安排</em></span>
       <i aria-hidden="true">→</i>
     </a>
+    <a href="/parent/daily">
+      <span class="manage-icon">日</span>
+      <span><small>每日</small><strong>每日学习</strong><em>已提交的听写词条与数学题</em></span>
+      <i aria-hidden="true">→</i>
+    </a>
     <a href="/parent/weekly">
       <span class="manage-icon">周</span>
       <span><small>一周</small><strong>学习周报</strong><em>稳定知识点、优先缺口与家长行动</em></span>
