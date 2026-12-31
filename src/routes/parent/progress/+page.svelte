@@ -4,11 +4,13 @@
     getLearningProgress,
     type LearningProgress
   } from "../../../lib/learning-api";
+  import LegacyReportHistoryDialog from "../../../lib/components/LegacyReportHistoryDialog.svelte";
 
   let progress = $state<LearningProgress | null>(null);
   let legacy = $derived(progress?.legacy ?? null);
   let loading = $state(true);
   let errorMessage = $state("");
+  let reportHistoryOpen = $state(false);
 
   const stageLabels: Record<string, string> = {
     NOT_STARTED: "待诊断",
@@ -57,6 +59,10 @@
   onMount(() => {
     void load();
   });
+
+  function closeReportHistory(): void {
+    reportHistoryOpen = false;
+  }
 </script>
 
 <svelte:head>
@@ -106,7 +112,16 @@
           <article><span>历史作答</span><strong>{legacy.totals.attempts}</strong></article>
           <article><span>旧版已标记掌握错题</span><strong>{legacy.totals.masteredMistakes}</strong></article>
           <article><span>覆盖知识点</span><strong>{legacy.totals.knowledgePoints}</strong></article>
-          <article><span>历史报告</span><strong>{legacy.totals.reports}</strong></article>
+          <button
+            class="legacy-summary-card legacy-report-card"
+            type="button"
+            aria-haspopup="dialog"
+            onclick={() => (reportHistoryOpen = true)}
+          >
+            <span>历史报告</span>
+            <strong>{legacy.totals.reports}</strong>
+            <em>查看全部详情 →</em>
+          </button>
         </div>
         {#if legacy.knowledgePoints.length > 0}
           <div class="legacy-list">
@@ -200,6 +215,12 @@
   {/if}
 </section>
 
+<LegacyReportHistoryDialog
+  open={reportHistoryOpen}
+  initialReport={null}
+  onClose={closeReportHistory}
+/>
+
 <style>
   .parent-page { display: grid; gap: 18px; }
   .page-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
@@ -215,7 +236,12 @@
   .legacy-heading p { margin: 0; color: var(--ink-soft); font-size: 0.82rem; line-height: 1.55; }
   .legacy-badge { flex: none; padding: 5px 9px; border-radius: 999px; color: #775013; background: #ffe9bd; font-size: 0.7rem; font-weight: 700; }
   .legacy-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; }
-  .legacy-summary article { display: grid; gap: 4px; padding: 11px; border: 1px solid #eadcc5; border-radius: 11px; background: #fff; }
+  .legacy-summary article, .legacy-summary-card { display: grid; gap: 4px; padding: 11px; border: 1px solid #eadcc5; border-radius: 11px; color: inherit; background: #fff; font: inherit; text-align: left; }
+  .legacy-summary-card { cursor: pointer; }
+  .legacy-summary-card:hover { border-color: #d7b777; background: #fffdf8; }
+  .legacy-summary-card:focus-visible { outline: 3px solid rgba(180, 101, 28, 0.25); outline-offset: 2px; }
+  .legacy-report-card { border-color: #e2bd78; background: #fff7e7; }
+  .legacy-report-card em { color: #9a5c16; font-size: 0.68rem; font-style: normal; font-weight: 800; }
   .legacy-summary span { color: var(--ink-soft); font-size: 0.72rem; }
   .legacy-summary strong { color: #7a4815; font-size: 1.35rem; }
   .legacy-list { display: grid; gap: 8px; }
